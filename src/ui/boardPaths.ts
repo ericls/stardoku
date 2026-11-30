@@ -1,0 +1,218 @@
+import { Skia, SkPath, SkPathBuilder } from '@shopify/react-native-skia';
+import { isX, Mark, Marks, Puzzle } from '@/core/board';
+import { Analysis } from '@/core/rules';
+import { createRng, hashSeed, shuffle } from '@/core/rng';
+
+/** Paths that only change with the puzzle or the board's pixel size. */
+export interface StaticPaths {
+  regions: SkPath[];
+  /** Index into REGION_COLORS for each region. */
+  colorIndex: number[];
+  grid: SkPath;
+  borders: SkPath;
+  borderWidth: number;
+  patterns: Pattern[];
+}
+
+export interface Pattern {
+  path: SkPath;
+  fill: boolean;
+}
+
+/** Paths that change with every move. */
+export interface MarkPaths {
+  xs: SkPath;
+  autoXs: SkPath;
+  stars: SkPath;
+  conflictStars: SkPath;
+  conflictCells: SkPath;
+  conflictHatch: SkPath;
+  xWidth: number;
+}
+
+const builder = () => Skia.PathBuilder.Make();
+
+export function buildStaticPaths(puzzle: Puzzle, cell: number): StaticPaths {
+  const { size, regions } = puzzle;
+  const board = size * cell;
+  const regionBuilders = Array.from({ length: size }, builder);
+  const grid = builder();
+  const borders = builder();
+  const borderWidth = Math.max(2, Math.round(cell * 0.06));
+
+  for (let i = 0; i < size * size; i++) {
+    const r = Math.floor(i / size);
+    const c = i % size;
+    const x = c * cell;
+    const y = r * cell;
+    regionBuilders[regions[i]].addRect(Skia.XYWHRect(x, y, cell, cell));
+    if (c < size - 1) {
+      const target = regions[i + 1] !== regions[i] ? borders : grid;
+      target.moveTo(x + cell, y).lineTo(x + cell, y + cell);
+    }
+    if (r < size - 1) {
+      const target = regions[i + size] !== regions[i] ? borders : grid;
+      target.moveTo(x, y + cell).lineTo(x + cell, y + cell);
+    }
+  }
+  const half = borderWidth / 2;
+  borders.addRect(Skia.XYWHRect(half, half, board - borderWidth, board - borderWidth));
+
+  // Spread the first N (most distinct) colors over regions in a puzzle-specific order, so region
+  // 0 (top of the board) isn't always blue.
+  const colorIndex = shuffle(createRng(hashSeed(size, ...regions)), [...Array(size).keys()]);
+
+  return {
+    regions: regionBuilders.map((b) => b.build()),
+    colorIndex,
+    grid: grid.build(),
+    borders: borders.build(),
+    borderWidth,
+    patterns: Array.from({ length: size }, (_, k) => buildPattern(k, size, cell)),
+  };
+}
+
+/** One distinct texture per region, covering the whole board; drawn clipped to its region. */
+function buildPattern(kind: number, size: number, cell: number): Pattern {
+  const b = builder();
+  const board = size * cell;
+  const step = cell / 3;
+  const centers = (fn: (cx: number, cy: number) => void) => {
+    for (let r = 0; r < size; r++) for (let c = 0; c < size; c++) fn(c * cell + cell / 2, r * cell + cell / 2);
+  };
+  const diagonal = (dir: 1 | -1) => {
+    for (let t = -board; t <= board * 2; t += step) {
+      if (dir === 1) b.moveTo(t, 0).lineTo(t - board, board);
+      else b.moveTo(t - board, 0).lineTo(t, board);
+    }
+  };
+  const lines = (horizontal: boolean) => {
+    for (let t = step / 2; t < board; t += step) {
+      if (horizontal) b.moveTo(0, t).lineTo(board, t);
+      else b.moveTo(t, 0).lineTo(t, board);
+    }
+  };
+
+  switch (kind % 11) {
+    case 0:
+      diagonal(1);
+      return { path: b.build(), fill: false };
+    case 1:
+      diagonal(-1);
+      return { path: b.build(), fill: false };
+    case 2:
+      lines(true);
+      return { path: b.build(), fill: false };
+    case 3:
+      lines(false);
+      return { path: b.build(), fill: false };
+    case 4:
+      // Four small dots per cell.
+      for (let y = cell / 4; y < board; y += cell / 2)
+        for (let x = cell / 4; x < board; x += cell / 2) b.addCircle(x, y, cell * 0.05);
+      return { path: b.build(), fill: true };
+    case 5:
+      lines(true);
+      lines(false);
+      return { path: b.build(), fill: false };
+    case 6:
+      centers((x, y) => b.addCircle(x, y, cell * 0.2));
+      return { path: b.build(), fill: false };
+    case 7:
+      diagonal(1);
+      diagonal(-1);
+      return { path: b.build(), fill: false };
+    case 8:
+      centers((x, y) => b.addRect(Skia.XYWHRect(x - cell * 0.16, y - cell * 0.16, cell * 0.32, cell * 0.32)));
+      return { path: b.build(), fill: false };
+    case 9:
+      centers((x, y) => b.addCircle(x, y, cell * 0.12));
+      return { path: b.build(), fill: true };
+    default:
+      centers((x, y) => {
+        const a = cell * 0.18;
+        b.moveTo(x - a, y).lineTo(x + a, y).moveTo(x, y - a).lineTo(x, y + a);
+      });
+      return { path: b.build(), fill: false };
+  }
+}
+
+export function buildMarkPaths(puzzle: Puzzle, marks: Marks, analysis: Analysis, cell: number): MarkPaths {
+  const { size } = puzzle;
+  const xs = builder();
+  const autoXs = builder();
+  const stars = builder();
+  const conflictStars = builder();
+  const conflictCells = builder();
+  const conflictHatch = builder();
+  const xa = cell * 0.17;
+
+  for (let i = 0; i < size * size; i++) {
+    const x = (i % size) * cell;
+    const y = Math.floor(i / size) * cell;
+    const m = marks[i];
+    if (analysis.conflictCells[i]) {
+      conflictCells.addRect(Skia.XYWHRect(x, y, cell, cell));
+      // Diagonal hatching inside the cell, so conflicts don't rely on red alone.
+      for (let t = cell / 4; t < cell * 2; t += cell / 4) {
+        const x0 = x + Math.min(t, cell);
+        const y0 = y + Math.max(0, t - cell);
+        const x1 = x + Math.max(0, t - cell);
+        const y1 = y + Math.min(t, cell);
+        conflictHatch.moveTo(x0, y0).lineTo(x1, y1);
+      }
+    }
+    if (isX(m)) {
+      const target = m === Mark.AutoX ? autoXs : xs;
+      const cx = x + cell / 2;
+      const cy = y + cell / 2;
+      target
+        .moveTo(cx - xa, cy - xa)
+        .lineTo(cx + xa, cy + xa)
+        .moveTo(cx + xa, cy - xa)
+        .lineTo(cx - xa, cy + xa);
+    } else if (m === Mark.Star) {
+      addStar(analysis.conflictStars[i] ? conflictStars : stars, x, y, cell);
+    }
+  }
+
+  return {
+    xs: xs.build(),
+    autoXs: autoXs.build(),
+    stars: stars.build(),
+    conflictStars: conflictStars.build(),
+    conflictCells: conflictCells.build(),
+    conflictHatch: conflictHatch.build(),
+    xWidth: Math.max(1.5, cell * 0.06),
+  };
+}
+
+/**
+ * A five-pointed star in unit-cell coordinates. It sits a touch below centre because a star's
+ * visual mass is in its lower half; the points get rounded when drawn (CornerPathEffect).
+ */
+const STAR: [number, number][] = (() => {
+  const outer = 0.4;
+  const inner = outer * 0.45;
+  const cx = 0.5;
+  const cy = 0.53;
+  return Array.from({ length: 10 }, (_, k) => {
+    const r = k % 2 === 0 ? outer : inner;
+    const a = -Math.PI / 2 + (k * Math.PI) / 5;
+    return [cx + r * Math.cos(a), cy + r * Math.sin(a)];
+  });
+})();
+
+/** A single star filling a cell-sized box at the origin (for the hold preview). */
+export function buildStarPath(cell: number): SkPath {
+  const b = builder();
+  addStar(b, 0, 0, cell);
+  return b.build();
+}
+
+function addStar(b: SkPathBuilder, x: number, y: number, cell: number): void {
+  b.addPoly(
+    STAR.map(([u, v]) => ({ x: x + u * cell, y: y + v * cell })),
+    true,
+  );
+}

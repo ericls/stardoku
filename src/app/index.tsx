@@ -1,0 +1,86 @@
+import { Stack, useRouter } from 'expo-router';
+import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { SettingsButton } from '@/ui/SettingsButton';
+import { Theme, useTheme } from '@/ui/theme';
+
+/** Home: pick a mode. */
+export default function Home() {
+  const theme = useTheme();
+  const router = useRouter();
+  const insets = useSafeAreaInsets();
+  return (
+    <>
+      <Stack.Screen options={{ headerRight: () => <SettingsButton theme={theme} /> }} />
+      <ScrollView
+        style={{ backgroundColor: theme.background }}
+        contentContainerStyle={[styles.content, { paddingBottom: insets.bottom + 24 }]}
+      >
+        <Text style={[styles.lead, { color: theme.textMuted }]}>
+          One star in every row, column and color region. Stars can’t touch, not even diagonally.
+        </Text>
+        <ModeCard
+          theme={theme}
+          title="Story"
+          detail="Hand-made puzzles, chapter by chapter."
+          badge="Coming soon"
+          onPress={() => router.push('/story')}
+        />
+        <ModeCard
+          theme={theme}
+          title="Practice"
+          detail="Endless puzzles. Pick a difficulty and a board size."
+          onPress={() => router.push('/practice')}
+        />
+      </ScrollView>
+    </>
+  );
+}
+
+function ModeCard({
+  theme,
+  title,
+  detail,
+  badge,
+  onPress,
+}: {
+  theme: Theme;
+  title: string;
+  detail: string;
+  badge?: string;
+  onPress(): void;
+}) {
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={badge ? `${title}, ${badge}` : title}
+      accessibilityHint={detail}
+      onPress={onPress}
+      style={({ pressed }) => [
+        styles.card,
+        { backgroundColor: theme.surface, borderColor: theme.border, opacity: pressed ? 0.7 : 1 },
+      ]}
+    >
+      <View style={styles.titleRow}>
+        <Text style={[styles.title, { color: theme.text }]}>{title}</Text>
+        {badge && (
+          <View style={[styles.badge, { borderColor: theme.border }]}>
+            <Text style={[styles.badgeText, { color: theme.textMuted }]}>{badge}</Text>
+          </View>
+        )}
+      </View>
+      <Text style={[styles.detail, { color: theme.textMuted }]}>{detail}</Text>
+    </Pressable>
+  );
+}
+
+const styles = StyleSheet.create({
+  content: { padding: 16, gap: 16 },
+  lead: { fontSize: 16, lineHeight: 22 },
+  card: { minHeight: 120, borderRadius: 20, borderWidth: 1, padding: 20, justifyContent: 'center', gap: 6 },
+  titleRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  title: { fontSize: 28, fontWeight: '700' },
+  badge: { borderWidth: 1, borderRadius: 10, paddingHorizontal: 8, paddingVertical: 2 },
+  badgeText: { fontSize: 12, fontWeight: '600' },
+  detail: { fontSize: 15, lineHeight: 21 },
+});

@@ -1,0 +1,72 @@
+# Stardoku: a star-placing logic puzzle
+
+A cross-platform mobile logic puzzle with the same rules as "Queens" (LinkedIn) / Meowdoku, re-themed around
+stars: the player places gold five-pointed stars. Use "star" (never "queen") in all UI copy, code and docs.
+The top priority is user experience: gestures, haptic feedback, and easy, intuitive board marking.
+
+@AGENTS.md
+
+## Environment and commands
+- Package manager is **pnpm** (not npm/yarn/bun). Where AGENTS.md says `npx`, use `pnpm exec` (or `pnpm dlx` for tools that aren't dependencies). Add dependencies with `pnpm exec expo install <pkg>`, which picks SDK-compatible versions and runs pnpm.
+- pnpm uses its default isolated layout (supported by Expo since SDK 54). Dependency build scripts must be approved or denied in `pnpm-workspace.yaml` (`allowBuilds`).
+- Toolchain comes from `flake.nix`: `nix develop` (node, pnpm, watchman) or `nix develop .#android` (plus Android SDK and `run-test-emulator`). `nix run .#emulator` boots the emulator on its own.
+- Checks: `pnpm exec tsc --noEmit`, `pnpm lint`, `pnpm test`.
+- Web (`pnpm web`) is a dev convenience. `package.json` `main` is the extensionless `index`, so native uses `index.ts` and web uses `index.web.ts`. The web entry loads Skia's CanvasKit WebAssembly before requiring the router, because Skia binds to CanvasKit when its module is evaluated. `public/canvaskit.wasm` is copied by the `postinstall` script and gitignored.
+
+## Game rules
+- The board is an N×N grid split into N colored regions.
+- Place exactly one star in every row, every column, and every color region.
+- No two stars may touch, not even diagonally.
+- Every puzzle must have exactly one solution and be solvable by deduction alone, with no guessing. The generator keeps a puzzle only if the logic solver (`src/core/logic.ts`) finishes it; its techniques are ranked, and the hardest one needed is stored as `difficulty`.
+
+## Modes
+- **Story** (placeholder screen for now, `src/app/story.tsx`): hand-made levels, chapter by chapter; wrong stars will be penalised. Reuse `src/ui/Game.tsx` for it and give each chapter its own progress track.
+- **Practice** (`src/app/practice/`): endless generated puzzles. The player picks a difficulty (remembered in settings) and a size; each (difficulty, size) is a track (`practice:hard:8`) with its own levels, best times and saved games.
+- Difficulty comes from the hardest deduction the logic solver needs (`src/core/difficulty.ts`): easy = singles and confinement, medium = "a star here would empty a group", hard = confinement across several groups. The generator retries until a puzzle matches the requested difficulty; every difficulty occurs at every size.
+
+## Product constraints
+- Never show ads. Don't add ad SDKs or ad-related code.
+- No social features in v1 (accounts, leaderboards, sharing). Keep the architecture open so they could be added later.
+- Must work fully offline. Puzzles are generated on-device from a seed per (size, level); there are no puzzle files.
+- Targets iOS and Android from one codebase.
+
+## Tech stack
+- React Native + Expo (SDK 58), TypeScript, Expo Router (`src/app/`).
+- Draw the board with a single Skia `<Canvas>` (`@shopify/react-native-skia`), the counterpart of Flutter's `CustomPainter`. Don't build it from one view per cell.
+- Use one touch handler over the whole board (the RN responder system on the board `View`), and work out the cell from the pointer position. This is required for drag-to-paint. The state machine lives in `BoardGesture` (`src/ui/gesture.ts`).
+- Haptics: `expo-haptics`. On Android use `performAndroidHapticsAsync`, choosing types by API level (newer types throw on older Android).
+- Persistence: `@react-native-async-storage/async-storage`, behind `src/services/storage.ts`.
+- Keep dependencies minimal and Expo Go–compatible. Don't add a game engine, Reanimated, or Gesture Handler unless a measured need appears. Install with `pnpm exec expo install`.
+
+## Architecture
+- `src/core/`: pure TypeScript with no React/RN/Expo imports (enforced by ESLint). This holds the board model, rule validation, the solver, the puzzle generator (it uses the solver to make sure each puzzle has exactly one solution), the human-style logic solver that guarantees no guessing is needed, and the game state. It must be fully unit-tested.
+- `src/ui/`: components, the board painter (`Board.tsx`, `boardPaths.ts`), gesture handling, animations, and the `useGame` hook that connects core to haptics, the timer and persistence.
+- `src/services/`: haptics and persistence (progress, settings, in-progress games). Sound is not implemented yet.
+- `src/app/`: Expo Router screens only.
+- Game state is immutable, with a move history (persistent stacks) so undo and redo are possible. A drag stroke is one undo step.
+
+## Interaction spec
+- **Tap** toggles an X: empty → X → empty. Tapping a star removes it. A tap never places a star.
+- **Hold** (450 ms) places a star. After 150 ms the touch stops being a tap: a ghost star grows under the finger, and lifting before it lands backs out with no change. This is the only way to place a star, which matters for the planned story mode, where wrong stars are penalised (`placeStar` in `src/core/game.ts` is the single choke point). Don't add double-tap-to-star: quick double taps toggling an X would place stars by accident.
+- **Drag to paint:** the first cell touched sets the mode. Starting on an X erases Xs; starting anywhere else (empty or a star) paints Xs over the cells you drag across. Stars are never changed by a drag. Fast drags fill in skipped cells.
+- **Undo/redo:** an undo button that's always visible. Unlimited history.
+- **Auto-X setting (off by default):** when a star is placed, automatically mark its row, column, region, and neighbors with Xs. Removing the star removes the auto-Xs no other star still accounts for.
+- **Conflicts:** highlight conflicting stars and cells in red (plus hatching) right away, including rows/columns/regions that are fully crossed out. Never block a move.
+- **Win:** detect the solution automatically, then play a celebration animation and show the solve time.
+
+## Haptics map
+| Event | iOS | Android |
+|---|---|---|
+| X placed or removed (including each new cell during a drag) | `selectionAsync` | `Segment_Frequent_Tick` (API 34+) / `Clock_Tick` |
+| Star placed | `impactAsync(Medium)` | `Virtual_Key` |
+| Conflict created | `notificationAsync(Error)` | `Reject` (API 30+) / `Long_Press` |
+| Puzzle solved | `notificationAsync(Success)` | `Confirm` (API 30+) / `Long_Press` |
+
+- Include a haptics on/off setting.
+- Keep the patterns subtle and test on a low-end Android device.
+
+## Quality bar
+- The board must stay at 60/120 fps while dragging.
+- Every board size (5×5 to 11×11) is playable on every screen; the board fills the available width and height (`src/ui/layout.ts`). When cells drop below 44pt the side gutter shrinks to 8pt to keep them as large as possible. Other controls keep 44pt+ touch targets.
+- Never rely on color alone: region colors use a colorblind-safe palette (Paul Tol), region borders are always thick, and there's an optional per-region pattern mode.
+- Run `pnpm exec tsc --noEmit`, `pnpm lint`, and `pnpm test` before considering any change done.
