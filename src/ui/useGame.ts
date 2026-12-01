@@ -23,7 +23,7 @@ import { analyze, Analysis } from '@/core/rules';
 import { SolveBonus, sparksLeft } from '@/core/scoring';
 import { EMPTY_STATS, LevelResult, PlayStats, withStarPlaced, withUndo } from '@/core/stats';
 import { haptics } from '@/services/haptics';
-import { deleteGame, recordSolve, SavedGame, saveGame } from '@/services/storage';
+import { GameStorage, SavedGame } from '@/services/storage';
 import { BoardHandlers } from './gesture';
 
 interface Snapshot {
@@ -58,9 +58,8 @@ const SAVE_DELAY_MS = 400;
 
 export interface GameOptions {
   puzzle: SolvedPuzzle;
-  /** Progress track the level belongs to (see practiceTrack). */
-  track: string;
-  level: number;
+  /** Where progress is saved and the solve recorded (story level or practice game). */
+  storage: GameStorage;
   saved: SavedGame | null;
   autoX: boolean;
   challenge?: Challenge;
@@ -81,7 +80,7 @@ function canRestore(puzzle: SolvedPuzzle, saved: SavedGame | null, challenge?: C
   return !wrongStarOnBoard && sparksLeft(saved.stats.wrongStars, challenge.sparks) > 0;
 }
 
-export function useGame({ puzzle, track, level, saved, autoX, challenge }: GameOptions) {
+export function useGame({ puzzle, storage, saved, autoX, challenge }: GameOptions) {
   const restorable = canRestore(puzzle, saved, challenge);
   const [snap, setSnap] = useState<Snapshot>(() => {
     const game = newGame(
@@ -127,14 +126,14 @@ export function useGame({ puzzle, track, level, saved, autoX, challenge }: GameO
     if (saveTimer.current) clearTimeout(saveTimer.current);
     saveTimer.current = null;
     if (snapRef.current.analysis.solved || lostRef.current) return;
-    saveGame(track, level, {
+    storage.save({
       regions: [...puzzle.regions],
       marks: [...snapRef.current.game.marks],
       locked: [...snapRef.current.game.locked],
       elapsedMs: elapsed(),
       stats: snapRef.current.stats,
     });
-  }, [puzzle, track, level, elapsed]);
+  }, [puzzle, storage, elapsed]);
 
   const pause = useCallback(() => {
     stopTimer();
@@ -170,15 +169,14 @@ export function useGame({ puzzle, track, level, saved, autoX, challenge }: GameO
       haptics.success();
       const timeMs = stopTimer();
       if (saveTimer.current) clearTimeout(saveTimer.current);
-      deleteGame(track, level);
+      storage.clear();
       const c = challengeRef.current;
       const bonus = c ? await c.onSolve(sparksLeft(stats.wrongStars, c.sparks)) : undefined;
       const solve: LevelResult = { timeMs, stats, completedAt: Date.now(), ...(bonus ? { score: bonus.earned } : {}) };
-      const progress = await recordSolve(track, level, solve);
-      const best = progress[track]?.[level]?.best ?? solve;
-      setResult({ timeMs, bestMs: best.timeMs, newBest: best.completedAt === solve.completedAt, bonus });
+      const { bestMs, newBest } = await storage.recordSolve(solve);
+      setResult({ timeMs, bestMs, newBest, bonus });
     },
-    [track, level, stopTimer],
+    [storage, stopTimer],
   );
 
   /** Applies a move; `count` updates the play stats, only if the move changed the board. */
@@ -226,10 +224,10 @@ export function useGame({ puzzle, track, level, saved, autoX, challenge }: GameO
       setLost(true);
       stopTimer();
       if (saveTimer.current) clearTimeout(saveTimer.current);
-      deleteGame(track, level);
+      storage.clear();
       c.onLose();
     },
-    [puzzle, persist, stopTimer, track, level, commitSnapshot],
+    [puzzle, persist, stopTimer, storage, commitSnapshot],
   );
 
   // Flush a pending save when leaving the screen.
@@ -291,15 +289,16 @@ export function useGame({ puzzle, track, level, saved, autoX, challenge }: GameO
     setElapsedMs(0);
   }, [puzzle, commitSnapshot]);
 
-  /** Challenge: give up this attempt and start over, which costs the streak (see Challenge). */
+  /**
+   * Starts this puzzle over and saves the fresh board (so leaving right after still finds this
+   * game). In a challenge that gives up the attempt, which costs the streak.
+   */
   const restart = useCallback(() => {
     const c = challengeRef.current;
-    if (c && !snapRef.current.analysis.solved && !lostRef.current) {
-      deleteGame(track, level);
-      c.onRestart();
-    }
+    if (c && !snapRef.current.analysis.solved && !lostRef.current) c.onRestart();
     replay();
-  }, [replay, track, level]);
+    persist();
+  }, [replay, persist]);
 
   return {
     marks: snap.game.marks,

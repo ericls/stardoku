@@ -1,5 +1,6 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Difficulty, isDifficulty } from '@/core/difficulty';
+import { MAX_SIZE, MIN_SIZE } from '@/core/generator';
 import { parseStoryScore, scoreLoss, scoreSolve, SolveBonus, StoryScore } from '@/core/scoring';
 import { LevelRecord, LevelResult, parseStats, PlayStats, withResult } from '@/core/stats';
 
@@ -13,23 +14,18 @@ const KEY_SETTINGS = 'stardoku:v1:settings';
 // v2: per-level records (first/best result with play stats) instead of a bare best time.
 const KEY_PROGRESS = 'stardoku:v2:progress';
 const KEY_STORY_SCORE = 'stardoku:v2:story-score';
+const KEY_PRACTICE_GAME = 'stardoku:v2:practice-game';
+const KEY_PRACTICE_STATS = 'stardoku:v2:practice-stats';
 const gameKey = (track: string, level: number) => `stardoku:v1:game:${track}:${level}`;
-
-/**
- * A track is one sequence of levels with its own progress, e.g. `practice:hard:8` or `story`.
- * New modes add tracks without touching the storage format.
- */
-export function practiceTrack(difficulty: Difficulty, size: number): string {
-  return `practice:${difficulty}:${size}`;
-}
 
 export interface Settings {
   haptics: boolean;
   autoX: boolean;
   /** Draw a distinct pattern in each region, so regions don't rely on color alone. */
   patterns: boolean;
-  /** Last difficulty picked in practice mode. */
+  /** Last difficulty and board size picked for a new practice game. */
   practiceDifficulty: Difficulty;
+  practiceSize: number;
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -37,8 +33,13 @@ export const DEFAULT_SETTINGS: Settings = {
   autoX: false,
   patterns: false,
   practiceDifficulty: 'easy',
+  practiceSize: 6,
 };
 
+/**
+ * A track is one sequence of levels with its own progress. Story mode is the only one now; new
+ * modes can add tracks without touching the storage format.
+ */
 export const STORY_TRACK = 'story';
 
 /** What the player has solved: a record per level, keyed by track then level. */
@@ -75,6 +76,7 @@ async function writeJson(key: string, value: unknown): Promise<void> {
 export async function loadSettings(): Promise<Settings> {
   const settings = { ...DEFAULT_SETTINGS, ...(await readJson<Partial<Settings>>(KEY_SETTINGS)) };
   if (!isDifficulty(settings.practiceDifficulty)) settings.practiceDifficulty = DEFAULT_SETTINGS.practiceDifficulty;
+  if (!isBoardSize(settings.practiceSize)) settings.practiceSize = DEFAULT_SETTINGS.practiceSize;
   return settings;
 }
 
@@ -137,4 +139,103 @@ export async function applyStoryLoss(): Promise<StoryScore> {
   const score = scoreLoss(await loadStoryScore());
   await writeJson(KEY_STORY_SCORE, score);
   return score;
+}
+
+function isBoardSize(value: unknown): value is number {
+  return Number.isInteger(value) && (value as number) >= MIN_SIZE && (value as number) <= MAX_SIZE;
+}
+
+/**
+ * Where a game saves its progress and records a solve. Each mode supplies one, so the game screen
+ * doesn't need to know whether it's a story level or a practice game.
+ */
+export interface GameStorage {
+  save(game: SavedGame): void;
+  clear(): void;
+  /** Records a solve; returns the best time to show next to this one. */
+  recordSolve(result: LevelResult): Promise<{ bestMs: number; newBest: boolean }>;
+}
+
+export function storyStorage(level: number): GameStorage {
+  return {
+    save: (game) => void saveGame(STORY_TRACK, level, game),
+    clear: () => void deleteGame(STORY_TRACK, level),
+    recordSolve: async (result) => {
+      const progress = await recordSolve(STORY_TRACK, level, result);
+      const best = progress[STORY_TRACK]?.[level]?.best ?? result;
+      return { bestMs: best.timeMs, newBest: best.completedAt === result.completedAt };
+    },
+  };
+}
+
+// --- Practice: one ongoing game at a time, like Minesweeper. ---
+
+/** The practice game in progress, including its puzzle, so it can be continued as is. */
+export interface PracticeGame extends SavedGame {
+  difficulty: Difficulty;
+  size: number;
+  seed: number;
+  solution: number[];
+}
+
+/** Wins and best time per difficulty and board size. */
+export interface PracticeRecord {
+  wins: number;
+  bestMs: number;
+}
+export type PracticeStats = Record<string, PracticeRecord>;
+
+export function practiceKey(difficulty: Difficulty, size: number): string {
+  return `${difficulty}:${size}`;
+}
+
+export async function loadPracticeGame(): Promise<PracticeGame | null> {
+  const g = await readJson<PracticeGame>(KEY_PRACTICE_GAME);
+  if (!g || !isDifficulty(g.difficulty) || !isBoardSize(g.size)) return null;
+  const cells = g.size * g.size;
+  if (g.regions?.length !== cells || g.marks?.length !== cells || g.solution?.length !== g.size) return null;
+  return { ...g, stats: parseStats(g.stats) };
+}
+
+export function savePracticeGame(game: PracticeGame): Promise<void> {
+  return writeJson(KEY_PRACTICE_GAME, game);
+}
+
+export async function clearPracticeGame(): Promise<void> {
+  try {
+    await AsyncStorage.removeItem(KEY_PRACTICE_GAME);
+  } catch {
+    // Ignore: the next new game overwrites it.
+  }
+}
+
+export async function loadPracticeStats(): Promise<PracticeStats> {
+  return (await readJson<PracticeStats>(KEY_PRACTICE_STATS)) ?? {};
+}
+
+export async function recordPracticeWin(
+  difficulty: Difficulty,
+  size: number,
+  timeMs: number,
+): Promise<PracticeRecord & { newBest: boolean }> {
+  const stats = await loadPracticeStats();
+  const key = practiceKey(difficulty, size);
+  const prev = stats[key];
+  const record = { wins: (prev?.wins ?? 0) + 1, bestMs: prev ? Math.min(prev.bestMs, timeMs) : timeMs };
+  await writeJson(KEY_PRACTICE_STATS, { ...stats, [key]: record });
+  return { ...record, newBest: !prev || timeMs < prev.bestMs };
+}
+
+/** Storage for the ongoing practice game: one slot, plus win stats per difficulty and size. */
+export function practiceStorage(game: Pick<PracticeGame, 'difficulty' | 'size' | 'seed' | 'solution'>): GameStorage {
+  // Only the puzzle's identity: `game` may be a whole saved game, whose marks are out of date.
+  const { difficulty, size, seed, solution } = game;
+  return {
+    save: (saved) => void savePracticeGame({ ...saved, difficulty, size, seed, solution }),
+    clear: () => void clearPracticeGame(),
+    recordSolve: async (result) => {
+      const record = await recordPracticeWin(difficulty, size, result.timeMs);
+      return { bestMs: record.bestMs, newBest: record.newBest };
+    },
+  };
 }

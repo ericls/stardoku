@@ -11,6 +11,7 @@ import {
   nextLevel,
   SavedGame,
   STORY_TRACK,
+  storyStorage,
 } from '@/services/storage';
 import { Button } from '@/ui/Button';
 import { Game } from '@/ui/Game';
@@ -52,6 +53,7 @@ export default function StoryLevelScreen() {
     };
   }, [level]);
 
+  const storage = useMemo(() => storyStorage(level), [level]);
   const current = state.status === 'ready' && state.current;
   const multiplier = state.status === 'ready' ? state.multiplier : 1;
   const challenge = useMemo<(Challenge & { multiplier: number }) | undefined>(
@@ -130,8 +132,7 @@ export default function StoryLevelScreen() {
       <Game
         key={level}
         puzzle={puzzle}
-        track={STORY_TRACK}
-        level={level}
+        storage={storage}
         saved={state.saved}
         theme={theme}
         nextLabel={last ? 'Finish' : 'Next level'}

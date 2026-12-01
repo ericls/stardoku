@@ -2,7 +2,8 @@ import { Stack, useFocusEffect, useRouter } from 'expo-router';
 import { useCallback, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { loadProgress, nextLevel, STORY_TRACK } from '@/services/storage';
+import { loadPracticeGame, loadProgress, nextLevel, PracticeGame, STORY_TRACK } from '@/services/storage';
+import { DIFFICULTY_LABELS } from '@/ui/DifficultyPicker';
 import { STORY_LEVEL_COUNT } from '@/story/levels';
 import { SettingsButton } from '@/ui/SettingsButton';
 import { Theme, useTheme } from '@/ui/theme';
@@ -13,9 +14,11 @@ export default function Home() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const [storyNext, setStoryNext] = useState<number | null>(null);
+  const [practice, setPractice] = useState<PracticeGame | null>(null);
   useFocusEffect(
     useCallback(() => {
       loadProgress().then((p) => setStoryNext(nextLevel(p, STORY_TRACK)));
+      loadPracticeGame().then(setPractice);
     }, []),
   );
   const storyDetail =
@@ -43,7 +46,11 @@ export default function Home() {
         <ModeCard
           theme={theme}
           title="Practice"
-          detail="Endless puzzles. Pick a difficulty and a board size."
+          detail={
+            practice
+              ? `Continue ${practice.size}×${practice.size} · ${DIFFICULTY_LABELS[practice.difficulty]}`
+              : 'Pick a difficulty and a board size, play as long as you like.'
+          }
           onPress={() => router.push('/practice')}
         />
       </ScrollView>

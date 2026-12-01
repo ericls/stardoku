@@ -1,102 +1,150 @@
-import { Stack, useFocusEffect, useRouter } from 'expo-router';
-import { useCallback, useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { MAX_SIZE, MIN_SIZE } from '@/core/generator';
-import { loadProgress, nextLevel, practiceTrack, Progress } from '@/services/storage';
-import { DifficultyPicker } from '@/ui/DifficultyPicker';
+import { Stack } from 'expo-router';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Difficulty } from '@/core/difficulty';
+import { generatePuzzle } from '@/core/generator';
+import { EMPTY_STATS } from '@/core/stats';
+import {
+  loadPracticeGame,
+  loadPracticeStats,
+  PracticeGame,
+  practiceStorage,
+  PracticeStats,
+  savePracticeGame,
+} from '@/services/storage';
+import { DIFFICULTY_LABELS } from '@/ui/DifficultyPicker';
+import { Game } from '@/ui/Game';
+import { NewGameMenu } from '@/ui/NewGameMenu';
 import { useSettings } from '@/ui/settings';
 import { SettingsButton } from '@/ui/SettingsButton';
-import { useTheme } from '@/ui/theme';
+import { Theme, useTheme } from '@/ui/theme';
 
-const SIZES = Array.from({ length: MAX_SIZE - MIN_SIZE + 1 }, (_, i) => MIN_SIZE + i);
+type Screen =
+  | { kind: 'loading' }
+  /** No game in progress: the New game menu is the whole screen. */
+  | { kind: 'empty' }
+  | { kind: 'generating' }
+  /** `fresh`: just started, so there's no saved progress to restore. */
+  | { kind: 'playing'; game: PracticeGame; fresh: boolean };
 
-/** Practice mode: endless generated puzzles, by difficulty and board size. */
+/**
+ * Practice: one ongoing game, like Minesweeper. Opening it continues the game in progress (or
+ * shows the New game menu if there isn't one); "New" picks a difficulty and size and deals a
+ * fresh random puzzle.
+ */
 export default function PracticeScreen() {
   const theme = useTheme();
-  const router = useRouter();
-  const insets = useSafeAreaInsets();
-  const [progress, setProgress] = useState<Progress>({});
   const { settings, update } = useSettings();
-  const difficulty = settings.practiceDifficulty;
+  const [screen, setScreen] = useState<Screen>({ kind: 'loading' });
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [stats, setStats] = useState<PracticeStats>({});
 
-  useFocusEffect(
-    useCallback(() => {
-      loadProgress().then(setProgress);
-    }, []),
+  useEffect(() => {
+    let alive = true;
+    Promise.all([loadPracticeGame(), loadPracticeStats()]).then(([game, s]) => {
+      if (!alive) return;
+      setStats(s);
+      if (game) setScreen({ kind: 'playing', game, fresh: false });
+      else {
+        setScreen({ kind: 'empty' });
+        setMenuOpen(true);
+      }
+    });
+    return () => {
+      alive = false;
+    };
+  }, []);
+
+  const start = useCallback(
+    (difficulty: Difficulty, size: number) => {
+      update({ practiceDifficulty: difficulty, practiceSize: size });
+      setMenuOpen(false);
+      setScreen({ kind: 'generating' });
+      // Yield a frame so the spinner paints before generation runs on the JS thread.
+      setTimeout(() => {
+        const seed = Math.floor(Math.random() * 2 ** 32);
+        const puzzle = generatePuzzle(size, seed, difficulty);
+        const game: PracticeGame = {
+          difficulty,
+          size,
+          seed,
+          solution: [...puzzle.solution],
+          regions: [...puzzle.regions],
+          marks: new Array(size * size).fill(0),
+          elapsedMs: 0,
+          stats: EMPTY_STATS,
+        };
+        // Save straight away, so this is the game "Continue" returns to even before a move.
+        savePracticeGame(game);
+        setScreen({ kind: 'playing', game, fresh: true });
+      }, 16);
+    },
+    [update],
   );
+
+  const openMenu = useCallback(() => {
+    loadPracticeStats().then(setStats);
+    setMenuOpen(true);
+  }, []);
+
+  const game = screen.kind === 'playing' ? screen.game : null;
+  const storage = useMemo(() => (game ? practiceStorage(game) : null), [game]);
+  const title = game ? `${game.size}×${game.size} · ${DIFFICULTY_LABELS[game.difficulty]}` : 'Practice';
 
   return (
     <>
       <Stack.Screen
         options={{
-          headerRight: () => <SettingsButton theme={theme} />,
+          title,
+          headerRight: () => (
+            <View style={styles.headerButtons}>
+              {game && !menuOpen && <HeaderLink label="New" theme={theme} onPress={openMenu} />}
+              <SettingsButton theme={theme} />
+            </View>
+          ),
         }}
       />
-      <ScrollView
-        contentContainerStyle={[styles.content, { paddingBottom: insets.bottom + 24 }]}
-        style={{ backgroundColor: theme.background }}
-      >
-        <DifficultyPicker
-          value={difficulty}
-          onChange={(practiceDifficulty) => update({ practiceDifficulty })}
-          theme={theme}
-        />
-        <View style={styles.grid}>
-          {SIZES.map((size) => {
-            const track = practiceTrack(difficulty, size);
-            const solvedCount = Object.keys(progress[track] ?? {}).length;
-            const level = nextLevel(progress, track);
-            return (
-              <Pressable
-                key={size}
-                accessibilityRole="button"
-                accessibilityLabel={`${size} by ${size}, ${difficulty}, level ${level}`}
-                onPress={() =>
-                  router.push({
-                    pathname: '/practice/[size]',
-                    params: { size: String(size), difficulty, level: String(level) },
-                  })
-                }
-                style={({ pressed }) => [
-                  styles.card,
-                  {
-                    backgroundColor: theme.surface,
-                    borderColor: theme.border,
-                    opacity: pressed ? 0.7 : 1,
-                  },
-                ]}
-              >
-                <Text style={[styles.size, { color: theme.text }]}>
-                  {size}×{size}
-                </Text>
-                <Text style={[styles.meta, { color: theme.textMuted }]}>
-                  Level {level}
-                </Text>
-                {solvedCount > 0 && (
-                  <Text style={[styles.meta, { color: theme.textMuted }]}>{solvedCount} solved</Text>
-                )}
-              </Pressable>
-            );
-          })}
-        </View>
-      </ScrollView>
+      <View style={[styles.screen, { backgroundColor: theme.background }]}>
+        {game && storage ? (
+          <Game
+            key={game.seed}
+            puzzle={game}
+            storage={storage}
+            saved={screen.kind === 'playing' && !screen.fresh ? game : null}
+            theme={theme}
+            nextLabel="New game"
+            onNext={() => start(game.difficulty, game.size)}
+          />
+        ) : (
+          <View style={styles.center}>{!menuOpen && <ActivityIndicator color={theme.textMuted} />}</View>
+        )}
+        {menuOpen && (
+          <NewGameMenu
+            theme={theme}
+            difficulty={game?.difficulty ?? settings.practiceDifficulty}
+            size={game?.size ?? settings.practiceSize}
+            stats={stats}
+            onStart={start}
+            onCancel={game ? () => setMenuOpen(false) : undefined}
+          />
+        )}
+      </View>
     </>
   );
 }
 
+function HeaderLink({ label, theme, onPress }: { label: string; theme: Theme; onPress(): void }) {
+  return (
+    <Pressable accessibilityRole="button" accessibilityLabel={`${label} game`} hitSlop={12} onPress={onPress} style={styles.headerLink}>
+      <Text style={[styles.headerLinkText, { color: theme.accent }]}>{label}</Text>
+    </Pressable>
+  );
+}
+
 const styles = StyleSheet.create({
-  content: { padding: 16, gap: 16 },
-  grid: { flexDirection: 'row', flexWrap: 'wrap', gap: 12 },
-  card: {
-    flexGrow: 1,
-    flexBasis: '45%',
-    minHeight: 96,
-    borderRadius: 18,
-    borderWidth: 1,
-    padding: 16,
-    justifyContent: 'center',
-  },
-  size: { fontSize: 28, fontWeight: '700' },
-  meta: { fontSize: 14, marginTop: 2 },
+  screen: { flex: 1 },
+  center: { flex: 1, alignItems: 'center', justifyContent: 'center' },
+  headerButtons: { flexDirection: 'row', alignItems: 'center', gap: 16 },
+  headerLink: { minHeight: 44, justifyContent: 'center', paddingHorizontal: 4 },
+  headerLinkText: { fontSize: 17, fontWeight: '600' },
 });

@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { LayoutChangeEvent, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Mark, SolvedPuzzle } from '@/core/board';
-import { SavedGame } from '@/services/storage';
+import { GameStorage, SavedGame } from '@/services/storage';
 import { Board } from './Board';
 import { Button } from './Button';
 import { Celebration } from './Celebration';
@@ -15,9 +15,8 @@ import { Challenge, useGame } from './useGame';
 
 interface GameProps {
   puzzle: SolvedPuzzle;
-  /** Progress track the level belongs to (see practiceTrack). */
-  track: string;
-  level: number;
+  /** Where progress is saved and the solve recorded (story level or practice game). */
+  storage: GameStorage;
   saved: SavedGame | null;
   theme: Theme;
   /** Called from the win card's next button. */
@@ -36,10 +35,10 @@ interface GameProps {
  * The playing screen: timer, board, celebration and controls for one puzzle. Shared by practice
  * and story mode; the route decides which puzzle, what "next" means, and whether sparks apply.
  */
-export function Game({ puzzle, track, level, saved, theme, onNext, nextLabel, challenge, onExit, scoreTotal }: GameProps) {
+export function Game({ puzzle, storage, saved, theme, onNext, nextLabel, challenge, onExit, scoreTotal }: GameProps) {
   const insets = useSafeAreaInsets();
   const { settings, update } = useSettings();
-  const game = useGame({ puzzle, track, level, saved, autoX: settings.autoX, challenge });
+  const game = useGame({ puzzle, storage, saved, autoX: settings.autoX, challenge });
   const [area, setArea] = useState<{ width: number; height: number } | null>(null);
   const [confirmRestart, setConfirmRestart] = useState(false);
 
@@ -130,10 +129,10 @@ export function Game({ puzzle, track, level, saved, theme, onNext, nextLabel, ch
           />
         )}
         {game.lost && <OutOfSparks theme={theme} onRetry={game.replay} onExit={onExit} />}
-        {confirmRestart && challenge && !over && (
+        {confirmRestart && !over && (
           <ConfirmRestart
             theme={theme}
-            multiplier={challenge.multiplier}
+            multiplier={challenge?.multiplier}
             onCancel={() => setConfirmRestart(false)}
             onConfirm={() => {
               setConfirmRestart(false);
@@ -160,15 +159,15 @@ export function Game({ puzzle, track, level, saved, theme, onNext, nextLabel, ch
             challenge ? 'Removes your ✕ marks; placed stars and red ✕ stay. You can undo this.' : 'Removes every mark. You can undo this.'
           }
         />
-        {challenge && (
-          <Button
-            label="Restart"
-            theme={theme}
-            onPress={() => setConfirmRestart(true)}
-            disabled={over}
-            accessibilityHint="Starts the level over with fresh sparks; resets your streak bonus"
-          />
-        )}
+        <Button
+          label="Restart"
+          theme={theme}
+          onPress={() => setConfirmRestart(true)}
+          disabled={over}
+          accessibilityHint={
+            challenge ? 'Starts the level over with fresh sparks; resets your streak bonus' : 'Starts this puzzle over'
+          }
+        />
       </View>
     </View>
   );

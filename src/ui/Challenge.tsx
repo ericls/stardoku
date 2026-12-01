@@ -66,7 +66,10 @@ export function OutOfSparks({ theme, onRetry, onExit }: { theme: Theme; onRetry(
   );
 }
 
-/** Asks before restarting a challenge mid-round, since that gives up the streak bonus. */
+/**
+ * Asks before restarting mid-game. In a challenge (`multiplier` given) that gives up the streak
+ * bonus; otherwise it just wipes the marks and the clock.
+ */
 export function ConfirmRestart({
   theme,
   multiplier,
@@ -74,18 +77,20 @@ export function ConfirmRestart({
   onConfirm,
 }: {
   theme: Theme;
-  multiplier: number;
+  multiplier?: number;
   onCancel(): void;
   onConfirm(): void;
 }) {
   return (
     <View style={styles.overlay} pointerEvents="box-none">
       <View accessibilityViewIsModal style={[styles.card, { backgroundColor: theme.surface, borderColor: theme.border }]}>
-        <Text style={[styles.title, { color: theme.text }]}>Restart level?</Text>
+        <Text style={[styles.title, { color: theme.text }]}>{multiplier !== undefined ? 'Restart level?' : 'Restart puzzle?'}</Text>
         <Text style={[styles.detail, { color: theme.textMuted }]}>
-          {multiplier > 1
-            ? `You’ll start over with fresh sparks and a clear board, but your streak bonus drops from ×${multiplier} to ×1.`
-            : 'You’ll start over with fresh sparks and a clear board.'}
+          {multiplier === undefined
+            ? 'Your marks and the clock start over. You can’t undo this.'
+            : multiplier > 1
+              ? `You’ll start over with fresh sparks and a clear board, but your streak bonus drops from ×${multiplier} to ×1.`
+              : 'You’ll start over with fresh sparks and a clear board.'}
         </Text>
         <View style={styles.row}>
           <Button label="Keep playing" theme={theme} onPress={onCancel} />

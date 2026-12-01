@@ -1,7 +1,6 @@
 import { validateRegions } from '../board';
 import { generatePuzzle, MAX_SIZE, MIN_SIZE } from '../generator';
 import { DIFFICULTIES, difficultyOf } from '../difficulty';
-import { levelSeed, puzzleForLevel } from '../levels';
 import { solveLogically, Technique } from '../logic';
 import { analyze, solutionToMarks } from '../rules';
 import { solve } from '../solver';
@@ -69,15 +68,4 @@ describe('difficulty', () => {
       }
     });
   }
-});
-
-describe('levels', () => {
-  it('maps each (difficulty, size, level) to a stable, distinct puzzle', () => {
-    expect(levelSeed('easy', 8, 1)).toBe(levelSeed('easy', 8, 1));
-    expect(levelSeed('easy', 8, 1)).not.toBe(levelSeed('easy', 8, 2));
-    expect(levelSeed('easy', 8, 1)).not.toBe(levelSeed('easy', 9, 1));
-    expect(levelSeed('easy', 8, 1)).not.toBe(levelSeed('hard', 8, 1));
-    expect(puzzleForLevel('medium', 7, 3)).toBe(puzzleForLevel('medium', 7, 3));
-    expect(puzzleForLevel('hard', 7, 3).difficulty).toBe('hard');
-  });
 });
