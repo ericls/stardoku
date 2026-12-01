@@ -1,10 +1,10 @@
-import { useEffect, useMemo, useState } from 'react';
-import { AccessibilityInfo, Animated, Easing, Pressable, StyleSheet, Text, View } from 'react-native';
-import { createRng } from '@/core/rng';
+import { useEffect, useState } from 'react';
+import { Animated, Pressable, StyleSheet, Text, View } from 'react-native';
 import { SolveBonus } from '@/core/scoring';
 import { SPARK } from './Challenge';
 import { formatTime } from './format';
-import { REGION_COLORS, Theme } from './theme';
+import { Theme } from './theme';
+import { useReduceMotion } from './useReduceMotion';
 
 interface Props {
   timeMs: number;
@@ -14,147 +14,125 @@ interface Props {
   onNext(): void;
   onReplay(): void;
   nextLabel?: string;
-  /** Points earned (story mode's current level). */
+  /** Points earned (story mode's current level): the card then leads with the score. */
   bonus?: SolveBonus;
 }
 
-const PIECES = 36;
+/** When the card arrives, timed to the stars flying off the board (see StarFlight). */
+const CARD_DELAY_MS = 550;
+const COUNT_DELAY_MS = 950;
+const COUNT_MS = 900;
 
-/** A burst of stars plus a results card. The burst is skipped when the OS asks for reduced motion. */
+/**
+ * The results card. In story mode it leads with the score, counting up from the old total to the
+ * new one, with the time below; otherwise it leads with the time.
+ */
 export function Celebration({ timeMs, bestMs, newBest, theme, onNext, onReplay, nextLabel = 'Next level', bonus }: Props) {
-  const [burst] = useState(() => new Animated.Value(0));
   const [card] = useState(() => new Animated.Value(0));
-  const [reduceMotion, setReduceMotion] = useState(false);
-
-  const pieces = useMemo(() => {
-    const rng = createRng(Math.floor(timeMs));
-    return Array.from({ length: PIECES }, (_, i) => {
-      const angle = (i / PIECES) * Math.PI * 2 + rng() * 0.4;
-      const distance = 110 + rng() * 120;
-      return {
-        dx: Math.cos(angle) * distance,
-        dy: Math.sin(angle) * distance,
-        fall: 120 + rng() * 140,
-        spin: (rng() - 0.5) * 900,
-        // Every other star gold, the rest in the board's region colors.
-        color: i % 2 === 0 ? theme.star : REGION_COLORS[(i >> 1) % REGION_COLORS.length],
-        size: 12 + rng() * 14,
-      };
-    });
-  }, [timeMs, theme.star]);
+  const reduceMotion = useReduceMotion();
+  const score = useCountUp(bonus ? bonus.total - bonus.earned : 0, bonus?.total ?? 0, reduceMotion);
 
   useEffect(() => {
-    let alive = true;
-    AccessibilityInfo.isReduceMotionEnabled().then((reduce) => {
-      if (!alive) return;
-      setReduceMotion(reduce);
-      Animated.parallel([
-        Animated.timing(burst, {
-          toValue: reduce ? 0 : 1,
-          duration: 1400,
-          easing: Easing.out(Easing.quad),
-          useNativeDriver: true,
-        }),
-        Animated.spring(card, { toValue: 1, delay: reduce ? 0 : 250, useNativeDriver: true, friction: 7 }),
-      ]).start();
-    });
-    return () => {
-      alive = false;
-    };
-  }, [burst, card]);
+    if (reduceMotion === null) return;
+    Animated.spring(card, { toValue: 1, delay: reduceMotion ? 0 : CARD_DELAY_MS, useNativeDriver: true, friction: 7 }).start();
+  }, [card, reduceMotion]);
+
+  const timeLine = `${formatTime(timeMs)} · ${newBest ? 'New best time' : `Best ${formatTime(bestMs)}`}`;
 
   return (
-    <View style={StyleSheet.absoluteFill} pointerEvents="box-none">
-      {!reduceMotion && (
-        <View
-          style={styles.center}
-          pointerEvents="none"
-          accessibilityElementsHidden
-          importantForAccessibility="no-hide-descendants"
-        >
-          {pieces.map((p, i) => (
-            <Animated.Text
-              key={i}
-              style={{
-                position: 'absolute',
-                fontSize: p.size,
-                lineHeight: p.size * 1.2,
-                color: p.color,
-                opacity: burst.interpolate({ inputRange: [0, 0.75, 1], outputRange: [1, 1, 0] }),
-                transform: [
-                  { translateX: burst.interpolate({ inputRange: [0, 1], outputRange: [0, p.dx] }) },
-                  {
-                    // Out along the burst direction, then pulled down as if by gravity.
-                    translateY: burst.interpolate({
-                      inputRange: [0, 0.5, 1],
-                      outputRange: [0, p.dy * 0.8, p.dy + p.fall],
-                    }),
-                  },
-                  { rotate: burst.interpolate({ inputRange: [0, 1], outputRange: ['0deg', `${p.spin}deg`] }) },
-                ],
-              }}
+    <View style={styles.center} pointerEvents="box-none">
+      <Animated.View
+        accessibilityViewIsModal
+        accessibilityLiveRegion="polite"
+        style={[
+          styles.card,
+          {
+            backgroundColor: theme.surface,
+            borderColor: theme.border,
+            opacity: card,
+            transform: [{ scale: card.interpolate({ inputRange: [0, 1], outputRange: [0.85, 1] }) }],
+          },
+        ]}
+      >
+        <Text style={[styles.title, { color: theme.text }]}>Solved!</Text>
+        {bonus ? (
+          <>
+            <View
+              style={styles.scoreRow}
+              accessible
+              accessibilityLabel={`Score ${bonus.total}, up ${bonus.earned}. Time ${timeLine}.`}
             >
-              ★
-            </Animated.Text>
-          ))}
-        </View>
-      )}
-      <View style={styles.center} pointerEvents="box-none">
-        <Animated.View
-          accessibilityViewIsModal
-          accessibilityLiveRegion="polite"
-          style={[
-            styles.card,
-            {
-              backgroundColor: theme.surface,
-              borderColor: theme.border,
-              opacity: card,
-              transform: [{ scale: card.interpolate({ inputRange: [0, 1], outputRange: [0.85, 1] }) }],
-            },
-          ]}
-        >
-          <Text style={[styles.title, { color: theme.text }]}>Solved!</Text>
-          <Text style={[styles.time, { color: theme.text }]}>{formatTime(timeMs)}</Text>
-          <Text style={[styles.best, { color: theme.textMuted }]}>
-            {newBest ? 'New best time' : `Best ${formatTime(bestMs)}`}
-          </Text>
-          {bonus && (
+              <Text style={[styles.big, { color: theme.text }]}>{score}</Text>
+              <Text style={[styles.unit, { color: theme.textMuted }]}>pts</Text>
+            </View>
+            <Text style={[styles.sub, { color: theme.textMuted }]}>{timeLine}</Text>
             <View
               style={[styles.bonus, { borderColor: theme.border }]}
               accessible
-              accessibilityLabel={`${bonus.sparks} sparks times ${bonus.multiplier}: plus ${bonus.earned} points. Score ${bonus.total}. Next level times ${bonus.nextMultiplier}.`}
+              accessibilityLabel={`${bonus.sparks} sparks times ${bonus.multiplier}: plus ${bonus.earned} points. Next level times ${bonus.nextMultiplier}.`}
             >
               <Text style={[styles.earned, { color: theme.text }]}>
                 <Text style={{ color: theme.star }}>{SPARK}</Text> {bonus.sparks} × {bonus.multiplier} = +{bonus.earned}
               </Text>
-              <Text style={[styles.best, { color: theme.textMuted }]}>
-                Score {bonus.total} · next level ×{bonus.nextMultiplier}
-              </Text>
+              <Text style={[styles.sub, { color: theme.textMuted }]}>next level ×{bonus.nextMultiplier}</Text>
             </View>
-          )}
-          <View style={styles.row}>
-            <Pressable
-              accessibilityRole="button"
-              onPress={onReplay}
-              style={({ pressed }) => [styles.button, { borderColor: theme.border, opacity: pressed ? 0.6 : 1 }]}
-            >
-              <Text style={[styles.buttonText, { color: theme.text }]}>Replay</Text>
-            </Pressable>
-            <Pressable
-              accessibilityRole="button"
-              onPress={onNext}
-              style={({ pressed }) => [
-                styles.button,
-                { backgroundColor: theme.accent, borderColor: theme.accent, opacity: pressed ? 0.75 : 1 },
-              ]}
-            >
-              <Text style={[styles.buttonText, { color: theme.accentText }]}>{nextLabel}</Text>
-            </Pressable>
-          </View>
-        </Animated.View>
-      </View>
+          </>
+        ) : (
+          <>
+            <Text style={[styles.big, { color: theme.text }]}>{formatTime(timeMs)}</Text>
+            <Text style={[styles.sub, { color: theme.textMuted }]}>
+              {newBest ? 'New best time' : `Best ${formatTime(bestMs)}`}
+            </Text>
+          </>
+        )}
+        <View style={styles.row}>
+          <Pressable
+            accessibilityRole="button"
+            onPress={onReplay}
+            style={({ pressed }) => [styles.button, { borderColor: theme.border, opacity: pressed ? 0.6 : 1 }]}
+          >
+            <Text style={[styles.buttonText, { color: theme.text }]}>Replay</Text>
+          </Pressable>
+          <Pressable
+            accessibilityRole="button"
+            onPress={onNext}
+            style={({ pressed }) => [
+              styles.button,
+              { backgroundColor: theme.accent, borderColor: theme.accent, opacity: pressed ? 0.75 : 1 },
+            ]}
+          >
+            <Text style={[styles.buttonText, { color: theme.accentText }]}>{nextLabel}</Text>
+          </Pressable>
+        </View>
+      </Animated.View>
     </View>
   );
+}
+
+/** Counts from `from` to `to` once the card is up (ease-out), or shows `to` at once with reduced motion. */
+function useCountUp(from: number, to: number, reduceMotion: boolean | null): number {
+  const [value, setValue] = useState(from);
+  const animate = reduceMotion === false && from !== to;
+  useEffect(() => {
+    if (!animate) return;
+    let frame = 0;
+    let startedAt = 0;
+    const step = (now: number) => {
+      startedAt ||= now;
+      const t = Math.min(1, (now - startedAt) / COUNT_MS);
+      setValue(Math.round(from + (to - from) * (1 - (1 - t) ** 3)));
+      if (t < 1) frame = requestAnimationFrame(step);
+    };
+    const delay = setTimeout(() => {
+      frame = requestAnimationFrame(step);
+    }, COUNT_DELAY_MS);
+    return () => {
+      clearTimeout(delay);
+      cancelAnimationFrame(frame);
+    };
+  }, [animate, from, to]);
+  if (animate) return value;
+  return reduceMotion === null ? from : to;
 }
 
 const styles = StyleSheet.create({
@@ -173,8 +151,10 @@ const styles = StyleSheet.create({
     elevation: 8,
   },
   title: { fontSize: 26, fontWeight: '700' },
-  time: { fontSize: 44, fontWeight: '700', fontVariant: ['tabular-nums'], marginTop: 4 },
-  best: { fontSize: 15, marginTop: 2 },
+  scoreRow: { flexDirection: 'row', alignItems: 'baseline', gap: 6, marginTop: 4 },
+  big: { fontSize: 44, fontWeight: '700', fontVariant: ['tabular-nums'] },
+  unit: { fontSize: 18, fontWeight: '600' },
+  sub: { fontSize: 15, marginTop: 2, fontVariant: ['tabular-nums'] },
   row: { flexDirection: 'row', gap: 12, marginTop: 20 },
   bonus: { alignItems: 'center', marginTop: 12, paddingTop: 12, borderTopWidth: StyleSheet.hairlineWidth, alignSelf: 'stretch' },
   earned: { fontSize: 20, fontWeight: '700', fontVariant: ['tabular-nums'] },

@@ -7,11 +7,13 @@ interface Props {
   theme: Theme;
   disabled?: boolean;
   primary?: boolean;
+  /** Bigger, for a screen's main call to action. */
+  large?: boolean;
   accessibilityHint?: string;
 }
 
 /** A text button with a 44pt minimum touch target. */
-export function Button({ label, onPress, theme, disabled, primary, accessibilityHint }: Props) {
+export function Button({ label, onPress, theme, disabled, primary, large, accessibilityHint }: Props) {
   return (
     <Pressable
       accessibilityRole="button"
@@ -22,6 +24,7 @@ export function Button({ label, onPress, theme, disabled, primary, accessibility
       hitSlop={4}
       style={({ pressed }) => [
         styles.button,
+        large && styles.large,
         {
           backgroundColor: primary ? theme.accent : theme.surface,
           borderColor: primary ? theme.accent : theme.border,
@@ -29,7 +32,7 @@ export function Button({ label, onPress, theme, disabled, primary, accessibility
         },
       ]}
     >
-      <Text style={[styles.label, { color: primary ? theme.accentText : theme.text }]}>{label}</Text>
+      <Text style={[styles.label, large && styles.largeLabel, { color: primary ? theme.accentText : theme.text }]}>{label}</Text>
     </Pressable>
   );
 }
@@ -45,4 +48,6 @@ const styles = StyleSheet.create({
     paddingHorizontal: 12,
   },
   label: { fontSize: 16, fontWeight: '600' },
+  large: { minHeight: 58, borderRadius: 18 },
+  largeLabel: { fontSize: 19, fontWeight: '700' },
 });

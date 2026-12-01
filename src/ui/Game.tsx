@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { LayoutChangeEvent, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Mark, SolvedPuzzle } from '@/core/board';
@@ -6,6 +6,9 @@ import { GameStorage, SavedGame } from '@/services/storage';
 import { Board } from './Board';
 import { Button } from './Button';
 import { Celebration } from './Celebration';
+import { StarFlight } from './StarFlight';
+import { StarTray } from './StarTray';
+import { useReduceMotion } from './useReduceMotion';
 import { ConfirmRestart, OutOfSparks, SparksMeter } from './Challenge';
 import { formatTime } from './format';
 import { boardLayout } from './layout';
@@ -46,9 +49,28 @@ export function Game({ puzzle, storage, saved, theme, onNext, nextLabel, challen
     const { width, height } = e.nativeEvent.layout;
     setArea((prev) => (prev && prev.width === width && prev.height === height ? prev : { width, height }));
   };
-  const layout = area && boardLayout(puzzle.size, area.width, area.height - HUD_HEIGHT);
+  const layout = useMemo(
+    () => area && boardLayout(puzzle.size, area.width, area.height - HUD_HEIGHT),
+    [area, puzzle.size],
+  );
   const solved = game.analysis.solved;
   const over = solved || game.lost;
+  const reduceMotion = useReduceMotion();
+  // On a win the stars fly off the board (unless the OS asks for reduced motion).
+  const flying = solved && reduceMotion === false;
+  const flight = useMemo(() => {
+    if (!flying || !layout) return null;
+    const stars: { x: number; y: number }[] = [];
+    // Launch in a left-to-right wave.
+    for (let c = 0; c < puzzle.size; c++) {
+      for (let r = 0; r < puzzle.size; r++) {
+        if (game.marks[r * puzzle.size + c] === Mark.Star) {
+          stars.push({ x: layout.gutter + c * layout.cell, y: HUD_HEIGHT + r * layout.cell });
+        }
+      }
+    }
+    return stars;
+  }, [flying, layout, puzzle.size, game.marks]);
 
   return (
     <View style={[styles.screen, { backgroundColor: theme.background, paddingBottom: insets.bottom + 12 }]}>
@@ -83,23 +105,31 @@ export function Game({ puzzle, storage, saved, theme, onNext, nextLabel, challen
         {layout && (
           <View style={styles.play}>
             {/* The game's own state, lined up with the board: sparks, streak and score, or progress. */}
+            {/* Left: sparks and streak (story challenge). Centre: stars left to place. Right: score (story). */}
             <View style={[styles.hud, { width: layout.board }]}>
-              {challenge && game.sparks !== undefined ? (
-                <SparksMeter left={game.sparks} max={challenge.sparks} multiplier={challenge.multiplier} theme={theme} />
-              ) : (
-                <Text style={[styles.count, { color: theme.textMuted }]}>
-                  {game.analysis.starCount}/{puzzle.size} stars
-                </Text>
-              )}
-              {scoreTotal !== undefined && (
-                <Score
-                  total={scoreTotal}
-                  // What solving now would earn: sparks left × multiplier. Nothing once it's over or on a replay.
-                  potential={challenge && game.sparks !== undefined && !over ? game.sparks * challenge.multiplier : undefined}
-                  replay={!challenge && !solved}
-                  theme={theme}
-                />
-              )}
+              <View style={styles.hudSide}>
+                {challenge && game.sparks !== undefined && (
+                  <SparksMeter left={game.sparks} max={challenge.sparks} multiplier={challenge.multiplier} theme={theme} />
+                )}
+              </View>
+              <StarTray
+                total={puzzle.size}
+                placed={game.analysis.starCount}
+                maxWidth={layout.board * (challenge || scoreTotal !== undefined ? 0.34 : 0.6)}
+                theme={theme}
+              />
+              <View style={[styles.hudSide, styles.hudRight]}>
+                {/* Hidden while a scored win is celebrated: the card counts the score up itself. */}
+                {scoreTotal !== undefined && !(solved && (!game.result || game.result.bonus)) && (
+                  <Score
+                    total={scoreTotal}
+                    // What solving now would earn: sparks left × multiplier. Nothing once it's over or on a replay.
+                    potential={challenge && game.sparks !== undefined && !over ? game.sparks * challenge.multiplier : undefined}
+                    replay={!challenge && !solved}
+                    theme={theme}
+                  />
+                )}
+              </View>
             </View>
             <View style={{ paddingHorizontal: layout.gutter }}>
               <Board
@@ -111,9 +141,11 @@ export function Game({ puzzle, storage, saved, theme, onNext, nextLabel, challen
                 patterns={settings.patterns}
                 disabled={over}
                 flash={game.flash}
+                hideStars={flying}
                 {...game.handlers}
               />
             </View>
+            {flight && <StarFlight stars={flight} cell={layout.cell} theme={theme} />}
           </View>
         )}
         {solved && game.result && (
@@ -202,13 +234,14 @@ const styles = StyleSheet.create({
     paddingVertical: 6,
   },
   play: { alignItems: 'center' },
-  hud: { height: HUD_HEIGHT, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  hud: { height: HUD_HEIGHT, flexDirection: 'row', alignItems: 'center', gap: 8 },
+  hudSide: { flex: 1, flexDirection: 'row', alignItems: 'center' },
+  hudRight: { justifyContent: 'flex-end' },
   score: { flexDirection: 'row', alignItems: 'baseline', gap: 4 },
   scoreNumber: { fontSize: 22, fontWeight: '800', fontVariant: ['tabular-nums'] },
   scoreUnit: { fontSize: 13, fontWeight: '600' },
   scoreExtra: { fontSize: 14, fontWeight: '700', fontVariant: ['tabular-nums'], marginLeft: 2 },
   timer: { fontSize: 16, fontWeight: '600', fontVariant: ['tabular-nums'] },
-  count: { fontSize: 15, fontWeight: '600' },
   chip: {
     minHeight: 36,
     paddingHorizontal: 12,

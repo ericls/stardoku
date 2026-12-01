@@ -234,6 +234,13 @@ export function buildStarPath(cell: number): SkPath {
   return b.build();
 }
 
+/** Stars `from` (inclusive) to `to` (exclusive) of a horizontal row of `size`-pt stars, `pitch` apart. */
+export function buildStarRow(from: number, to: number, size: number, pitch: number): SkPath {
+  const b = builder();
+  for (let i = from; i < to; i++) addStar(b, i * pitch, 0, size);
+  return b.build();
+}
+
 function addStar(b: SkPathBuilder, x: number, y: number, cell: number): void {
   b.addPoly(
     STAR.map(([u, v]) => ({ x: x + u * cell, y: y + v * cell })),

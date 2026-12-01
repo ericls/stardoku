@@ -14,8 +14,9 @@ const GAP = 10;
 
 /**
  * Story mode: one run of levels, unlocked in order. The levels are paced in chapters of 10
- * (see storyPlan), but players just see levels; every 10th is marked as a milestone. Levels the
- * player hasn't reached yet aren't shown.
+ * (see storyPlan), but players just see levels; every 10th is marked as a milestone. The screen
+ * leads with Continue; solved levels (for replays) are shown on request, and levels the player
+ * hasn't reached yet never are.
  */
 export default function StoryScreen() {
   const theme = useTheme();
@@ -25,6 +26,8 @@ export default function StoryScreen() {
   const [gridWidth, setGridWidth] = useState(0);
   const [progress, setProgress] = useState<Progress | null>(null);
   const [score, setScore] = useState<StoryScore | null>(null);
+  // The level grid is tucked away; Continue is what most visits are for.
+  const [showLevels, setShowLevels] = useState(false);
   const scroll = useRef<ComponentRef<typeof ScrollView>>(null);
   const scrolled = useRef(false);
 
@@ -47,11 +50,20 @@ export default function StoryScreen() {
   const tile = Math.floor((gridWidth - GAP * (COLUMNS - 1)) / COLUMNS);
   const open = (level: number) => router.push({ pathname: '/story/[level]', params: { level: String(level) } });
 
+  const toggleLevels = () => {
+    scrolled.current = false;
+    setShowLevels((v) => !v);
+  };
+
   return (
     <ScrollView
       ref={scroll}
       style={{ backgroundColor: theme.background }}
-      contentContainerStyle={[styles.content, { paddingBottom: insets.bottom + 24 }]}
+      contentContainerStyle={[
+        styles.content,
+        !showLevels && styles.contentCentered,
+        { paddingBottom: insets.bottom + 24 },
+      ]}
     >
       <View
         style={[styles.continue, { backgroundColor: theme.surface, borderColor: theme.border }]}
@@ -61,9 +73,7 @@ export default function StoryScreen() {
           {finished ? 'Story complete!' : `Level ${next}`}
         </Text>
         <Text style={[styles.continueDetail, { color: theme.textMuted }]}>
-          {finished
-            ? `All ${STORY_LEVEL_COUNT} levels solved. Replay any of them below.`
-            : `${next - 1} of ${STORY_LEVEL_COUNT} solved`}
+          {finished ? `All ${STORY_LEVEL_COUNT} levels solved` : `${next - 1} of ${STORY_LEVEL_COUNT} solved`}
         </Text>
         <View style={styles.scoreRow} accessible accessibilityLabel={`Score ${score.total}. Streak bonus times ${score.multiplier}.`}>
           <Text style={[styles.score, { color: theme.text }]}>Score {score.total}</Text>
@@ -73,43 +83,63 @@ export default function StoryScreen() {
             </View>
           )}
         </View>
+        {/* The main call to action: straight into the next level (or, when done, pick one to replay). */}
+        <View style={styles.cta}>
+          {finished ? (
+            <Button label={showLevels ? 'Hide levels' : 'Replay a level'} theme={theme} primary large onPress={toggleLevels} />
+          ) : (
+            <Button label={next === 1 ? 'Start' : 'Continue'} theme={theme} primary large onPress={() => open(next)} />
+          )}
+        </View>
         {!finished && (
           <Text style={[styles.rules, { color: theme.textMuted }]}>
             You have {SPARKS_PER_LEVEL} <Text style={{ color: theme.star }}>{SPARK}</Text> per level; a wrong star
-            costs one. Each solve scores <Text style={{ color: theme.star }}>{SPARK}</Text> left × your streak bonus, which grows to ×{MAX_MULTIPLIER} and resets
-            if you run out.
+            costs one. Each solve scores <Text style={{ color: theme.star }}>{SPARK}</Text> left × your streak bonus,
+            which grows to ×{MAX_MULTIPLIER} and resets if you run out.
           </Text>
-        )}
-        {!finished && (
-          <View style={styles.continueButton}>
-            <Button label={next === 1 ? 'Start' : 'Continue'} theme={theme} primary onPress={() => open(next)} />
-          </View>
         )}
       </View>
 
-      <View
-        style={[styles.grid, { width: gridWidth || undefined }]}
-        onLayout={(e) => {
-          // Open scrolled so the next level is in view, with a couple of solved rows above it.
-          const row = Math.floor((reached - 1) / COLUMNS);
-          if (scrolled.current || tile <= 0 || row < 3) return;
-          scrolled.current = true;
-          scroll.current?.scrollTo({ y: e.nativeEvent.layout.y + (row - 2) * (tile + GAP), animated: false });
-        }}
-      >
-        {tile > 0 &&
-          Array.from({ length: reached }, (_, i) => i + 1).map((level) => (
-            <LevelTile
-              key={level}
-              level={level}
-              size={tile}
-              theme={theme}
-              solved={!!solved[level]}
-              onPress={() => open(level)}
-            />
-          ))}
-      </View>
-      {!finished && (
+      {/* Solved levels stay out of the way until asked for. */}
+      {!finished && next > 1 && (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityState={{ expanded: showLevels }}
+          onPress={toggleLevels}
+          hitSlop={8}
+          style={({ pressed }) => [styles.toggle, { opacity: pressed ? 0.6 : 1 }]}
+        >
+          <Text style={[styles.toggleText, { color: theme.accent }]}>
+            {showLevels ? 'Hide levels' : 'Replay a solved level'}
+          </Text>
+        </Pressable>
+      )}
+
+      {showLevels && (
+        <View
+          style={[styles.grid, { width: gridWidth || undefined }]}
+          onLayout={(e) => {
+            // Opened scrolled so the next level is in view, with a couple of solved rows above it.
+            const row = Math.floor((reached - 1) / COLUMNS);
+            if (scrolled.current || tile <= 0 || row < 3) return;
+            scrolled.current = true;
+            scroll.current?.scrollTo({ y: e.nativeEvent.layout.y + (row - 2) * (tile + GAP), animated: false });
+          }}
+        >
+          {tile > 0 &&
+            Array.from({ length: reached }, (_, i) => i + 1).map((level) => (
+              <LevelTile
+                key={level}
+                level={level}
+                size={tile}
+                theme={theme}
+                solved={!!solved[level]}
+                onPress={() => open(level)}
+              />
+            ))}
+        </View>
+      )}
+      {showLevels && !finished && (
         <Text style={[styles.ahead, { color: theme.textMuted }]}>
           {STORY_LEVEL_COUNT - reached === 1 ? 'One more level ahead' : `${STORY_LEVEL_COUNT - reached} more levels ahead`}
         </Text>
@@ -118,7 +148,6 @@ export default function StoryScreen() {
   );
 }
 
-/** A solved level (filled), or the next level to play (outlined). */
 function LevelTile({
   level,
   size,
@@ -160,7 +189,8 @@ function LevelTile({
 }
 
 const styles = StyleSheet.create({
-  content: { padding: 16, gap: 24, alignItems: 'center' },
+  content: { flexGrow: 1, padding: 16, gap: 20, alignItems: 'center' },
+  contentCentered: { justifyContent: 'center' },
   continue: {
     maxWidth: 560,
     width: '100%',
@@ -169,14 +199,16 @@ const styles = StyleSheet.create({
     padding: 20,
     gap: 4,
   },
-  continueTitle: { fontSize: 22, fontWeight: '700' },
-  continueDetail: { fontSize: 15 },
-  scoreRow: { flexDirection: 'row', alignItems: 'center', gap: 10, marginTop: 8 },
+  continueTitle: { fontSize: 30, fontWeight: '800', textAlign: 'center' },
+  continueDetail: { fontSize: 15, textAlign: 'center' },
+  scoreRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 10, marginTop: 8 },
   score: { fontSize: 18, fontWeight: '700', fontVariant: ['tabular-nums'] },
   multiplier: { borderWidth: 1.5, borderRadius: 10, paddingHorizontal: 7, paddingVertical: 1 },
   multiplierText: { fontSize: 14, fontWeight: '700', fontVariant: ['tabular-nums'] },
-  rules: { fontSize: 13, lineHeight: 18, marginTop: 6 },
-  continueButton: { flexDirection: 'row', marginTop: 12 },
+  rules: { fontSize: 13, lineHeight: 18, marginTop: 4, textAlign: 'center' },
+  cta: { flexDirection: 'row', marginTop: 16, marginBottom: 8 },
+  toggle: { minHeight: 44, justifyContent: 'center', paddingHorizontal: 12 },
+  toggleText: { fontSize: 16, fontWeight: '600' },
   grid: { flexDirection: 'row', flexWrap: 'wrap', gap: GAP },
   tile: { alignItems: 'center', justifyContent: 'center' },
   tileNumber: { fontWeight: '700', fontVariant: ['tabular-nums'] },

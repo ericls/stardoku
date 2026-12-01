@@ -22,6 +22,8 @@ interface Props extends BoardHandlers {
   disabled: boolean;
   /** A rejected star to flash red on `cell`; a new `key` replays the flash. */
   flash?: { cell: number; key: number } | null;
+  /** Don't draw the stars (they're flying off in the win animation). */
+  hideStars?: boolean;
 }
 
 /**
@@ -30,7 +32,7 @@ interface Props extends BoardHandlers {
  * of cells without per-cell widgets or hit testing.
  */
 function BoardImpl(props: Props) {
-  const { puzzle, marks, analysis, cell, theme, patterns, disabled, flash } = props;
+  const { puzzle, marks, analysis, cell, theme, patterns, disabled, flash, hideStars } = props;
   const size = puzzle.size;
   const board = size * cell;
 
@@ -132,7 +134,8 @@ function BoardImpl(props: Props) {
           strokeWidth={markPaths.xWidth * 1.15}
           strokeCap="round"
         />
-        {[
+        {!hideStars &&
+          [
           { path: markPaths.stars, fill: theme.star },
           { path: markPaths.conflictStars, fill: theme.conflict },
         ].map(({ path, fill }, k) => (
