@@ -11,7 +11,7 @@ import { Theme } from './theme';
 export function StarTray({ total, placed, maxWidth, theme }: { total: number; placed: number; maxWidth: number; theme: Theme }) {
   const left = Math.max(0, total - placed);
   // Star size: up to 18pt, smaller when many stars must fit.
-  const pitch = Math.min(20, Math.floor(maxWidth / total));
+  const pitch = Math.max(1, Math.min(20, Math.floor(maxWidth / total)));
   const size = pitch * 0.92;
   const paths = useMemo(
     () => ({ remaining: buildStarRow(0, left, size, pitch), placed: buildStarRow(left, total, size, pitch) }),

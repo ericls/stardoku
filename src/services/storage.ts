@@ -23,15 +23,33 @@ export interface Settings {
   autoX: boolean;
   /** Draw a distinct pattern in each region, so regions don't rely on color alone. */
   patterns: boolean;
+  /** Light or dark theme, or follow the system. */
+  appearance: Appearance;
+  /** How region borders are drawn; with no cell gap, the lines between cells follow it too. */
+  regionBorders: RegionBorders;
+  /** Space between cells: none draws cells edge to edge with grid lines, small shows them as tiles. */
+  cellGap: CellGap;
   /** Last difficulty and board size picked for a new practice game. */
   practiceDifficulty: Difficulty;
   practiceSize: number;
 }
 
+export const APPEARANCES = ['system', 'light', 'dark'] as const;
+export type Appearance = (typeof APPEARANCES)[number];
+
+export const REGION_BORDERS = ['bold', 'light', 'hidden'] as const;
+export type RegionBorders = (typeof REGION_BORDERS)[number];
+
+export const CELL_GAPS = ['none', 'small'] as const;
+export type CellGap = (typeof CELL_GAPS)[number];
+
 export const DEFAULT_SETTINGS: Settings = {
   haptics: true,
   autoX: false,
   patterns: false,
+  appearance: 'system',
+  regionBorders: 'bold',
+  cellGap: 'none',
   practiceDifficulty: 'easy',
   practiceSize: 6,
 };
@@ -77,6 +95,9 @@ export async function loadSettings(): Promise<Settings> {
   const settings = { ...DEFAULT_SETTINGS, ...(await readJson<Partial<Settings>>(KEY_SETTINGS)) };
   if (!isDifficulty(settings.practiceDifficulty)) settings.practiceDifficulty = DEFAULT_SETTINGS.practiceDifficulty;
   if (!isBoardSize(settings.practiceSize)) settings.practiceSize = DEFAULT_SETTINGS.practiceSize;
+  if (!APPEARANCES.includes(settings.appearance)) settings.appearance = DEFAULT_SETTINGS.appearance;
+  if (!REGION_BORDERS.includes(settings.regionBorders)) settings.regionBorders = DEFAULT_SETTINGS.regionBorders;
+  if (!CELL_GAPS.includes(settings.cellGap)) settings.cellGap = DEFAULT_SETTINGS.cellGap;
   return settings;
 }
 

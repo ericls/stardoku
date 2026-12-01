@@ -95,5 +95,7 @@ The top priority is user experience: gestures, haptic feedback, and easy, intuit
 ## Quality bar
 - The board must stay at 60/120 fps while dragging.
 - Every board size (5×5 to 11×11) is playable on every screen; the board fills the available width and height (`src/ui/layout.ts`). When cells drop below 44pt the side gutter shrinks to 8pt to keep them as large as possible. Other controls keep 44pt+ touch targets.
-- Never rely on color alone: region colors use a colorblind-safe palette (Paul Tol), region borders are always thick, and there's an optional per-region pattern mode.
+- Never rely on color alone: region colors use a colorblind-safe palette (Paul Tol), region borders are thick by default, and there's an optional per-region pattern mode.
+- Appearance setting: system (default), light or dark. `useTheme` reads it from settings, so it only works inside `SettingsProvider` (the root layout renders its navigator inside it). On native it also sets `Appearance.setColorScheme` so system UI matches; on web it sets the page's `color-scheme` and `theme-color`.
+- Board style settings: region borders (bold by default, light, or hidden) and cell spacing (none by default, or small). With no gap, the thin lines between cells take the border style's color. With a gap, cells are tiles with transparent gaps and no lines at all, so the border setting is disabled.
 - Run `pnpm typecheck`, `pnpm lint`, and `pnpm test` before considering any change done.

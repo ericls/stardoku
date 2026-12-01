@@ -1,6 +1,14 @@
 import { Stack, useRouter } from 'expo-router';
 import { Pressable, ScrollView, StyleSheet, Switch, Text, View } from 'react-native';
-import { Settings } from '@/services/storage';
+import {
+  Appearance,
+  APPEARANCES,
+  CELL_GAPS,
+  CellGap,
+  REGION_BORDERS,
+  RegionBorders,
+  Settings,
+} from '@/services/storage';
 import { useSettings } from '@/ui/settings';
 import { Theme, useTheme } from '@/ui/theme';
 
@@ -19,6 +27,10 @@ const ROWS: { key: ToggleKey; title: string; detail: string }[] = [
     detail: 'Give every color region its own texture, so you don’t have to tell colors apart.',
   },
 ];
+
+const APPEARANCE_LABELS: Record<Appearance, string> = { system: 'System', light: 'Light', dark: 'Dark' };
+const BORDER_LABELS: Record<RegionBorders, string> = { bold: 'Bold', light: 'Light', hidden: 'Hidden' };
+const GAP_LABELS: Record<CellGap, string> = { none: 'None', small: 'Small' };
 
 export default function SettingsScreen() {
   const theme = useTheme();
@@ -56,8 +68,92 @@ export default function SettingsScreen() {
           </View>
         ))}
       </View>
+      <View style={[styles.group, { backgroundColor: theme.surface, borderColor: theme.border }]}>
+        <ChoiceRow
+          title="Appearance"
+          detail="Light or dark, or match your device."
+          options={APPEARANCES}
+          labels={APPEARANCE_LABELS}
+          value={settings.appearance}
+          onChange={(appearance) => update({ appearance })}
+          theme={theme}
+        />
+        <ChoiceRow
+          title="Cell spacing"
+          detail="Draw cells edge to edge, or as tiles with a small gap between them."
+          options={CELL_GAPS}
+          labels={GAP_LABELS}
+          value={settings.cellGap}
+          onChange={(cellGap) => update({ cellGap })}
+          theme={theme}
+          divider
+        />
+        <ChoiceRow
+          title="Region borders"
+          detail={
+            settings.cellGap === 'none'
+              ? 'Bold dark lines, light lines, or none at all.'
+              : 'Tiles have no borders: turn off cell spacing to use them.'
+          }
+          options={REGION_BORDERS}
+          labels={BORDER_LABELS}
+          value={settings.regionBorders}
+          onChange={(regionBorders) => update({ regionBorders })}
+          disabled={settings.cellGap !== 'none'}
+          theme={theme}
+          divider
+        />
+      </View>
       <HowToPlay theme={theme} />
     </ScrollView>
+  );
+}
+
+/** A setting with a few named values, shown as a segmented control under its title. */
+function ChoiceRow<T extends string>(props: {
+  title: string;
+  detail: string;
+  options: readonly T[];
+  labels: Record<T, string>;
+  value: T;
+  onChange: (value: T) => void;
+  theme: Theme;
+  disabled?: boolean;
+  divider?: boolean;
+}) {
+  const { title, detail, options, labels, value, onChange, theme, disabled, divider } = props;
+  return (
+    <View style={[styles.choiceRow, divider && { borderTopWidth: StyleSheet.hairlineWidth, borderColor: theme.border }]}>
+      <Text style={[styles.title, { color: theme.text }]}>{title}</Text>
+      <Text style={[styles.detail, { color: theme.textMuted }]}>{detail}</Text>
+      <View
+        accessibilityRole="radiogroup"
+        accessibilityLabel={title}
+        accessibilityState={{ disabled }}
+        style={[styles.segments, { borderColor: theme.border, opacity: disabled ? 0.4 : 1 }]}
+      >
+        {options.map((option) => {
+          const selected = option === value;
+          return (
+            <Pressable
+              key={option}
+              accessibilityRole="radio"
+              accessibilityState={{ checked: selected, disabled }}
+              disabled={disabled}
+              onPress={() => onChange(option)}
+              style={({ pressed }) => [
+                styles.segment,
+                { backgroundColor: selected ? theme.accent : 'transparent', opacity: pressed ? 0.7 : 1 },
+              ]}
+            >
+              <Text style={[styles.segmentText, { color: selected ? theme.accentText : theme.text }]}>
+                {labels[option]}
+              </Text>
+            </Pressable>
+          );
+        })}
+      </View>
+    </View>
   );
 }
 
@@ -90,6 +186,10 @@ const styles = StyleSheet.create({
   group: { borderRadius: 16, borderWidth: StyleSheet.hairlineWidth, overflow: 'hidden' },
   row: { flexDirection: 'row', alignItems: 'center', padding: 16, gap: 12, minHeight: 64 },
   text: { flex: 1 },
+  choiceRow: { padding: 16 },
+  segments: { flexDirection: 'row', marginTop: 12, borderRadius: 10, borderWidth: 1, padding: 2, gap: 2 },
+  segment: { flex: 1, minHeight: 44, borderRadius: 8, alignItems: 'center', justifyContent: 'center' },
+  segmentText: { fontSize: 15, fontWeight: '600' },
   title: { fontSize: 17, fontWeight: '600' },
   detail: { fontSize: 14, marginTop: 2, lineHeight: 19 },
   how: { gap: 8 },

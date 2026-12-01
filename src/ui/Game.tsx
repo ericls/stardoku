@@ -47,6 +47,9 @@ export function Game({ puzzle, storage, saved, theme, onNext, nextLabel, challen
 
   const onLayout = (e: LayoutChangeEvent) => {
     const { width, height } = e.nativeEvent.layout;
+    // A screen covered by another (e.g. the settings modal on web) is laid out at zero size. Keep
+    // the last real size: a degenerate layout would draw zero-radius star corners, which Skia rejects.
+    if (width <= 0 || height <= 0) return;
     setArea((prev) => (prev && prev.width === width && prev.height === height ? prev : { width, height }));
   };
   const layout = useMemo(
@@ -139,6 +142,8 @@ export function Game({ puzzle, storage, saved, theme, onNext, nextLabel, challen
                 cell={layout.cell}
                 theme={theme}
                 patterns={settings.patterns}
+                borders={settings.regionBorders}
+                gap={settings.cellGap}
                 disabled={over}
                 flash={game.flash}
                 hideStars={flying}

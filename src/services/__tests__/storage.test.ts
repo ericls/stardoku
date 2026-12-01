@@ -133,4 +133,18 @@ describe('practice', () => {
     await saveSettings({ ...settings, practiceSize: 3 });
     expect((await loadSettings()).practiceSize).toBe(6);
   });
+
+  it('keeps board style choices and rejects unknown ones', async () => {
+    const settings = await loadSettings();
+    expect(settings).toMatchObject({ appearance: 'system', regionBorders: 'bold', cellGap: 'none' });
+    await saveSettings({ ...settings, appearance: 'dark', regionBorders: 'light', cellGap: 'small' });
+    expect(await loadSettings()).toMatchObject({ appearance: 'dark', regionBorders: 'light', cellGap: 'small' });
+    await saveSettings({
+      ...settings,
+      appearance: 'sepia' as never,
+      regionBorders: 'thick' as never,
+      cellGap: 'huge' as never,
+    });
+    expect(await loadSettings()).toMatchObject({ appearance: 'system', regionBorders: 'bold', cellGap: 'none' });
+  });
 });

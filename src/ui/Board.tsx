@@ -3,6 +3,7 @@ import { memo, useEffect, useLayoutEffect, useMemo, useState } from 'react';
 import { Animated, Easing, GestureResponderEvent, View } from 'react-native';
 import { Mark, Marks, SolvedPuzzle } from '@/core/board';
 import { Analysis } from '@/core/rules';
+import { CellGap, RegionBorders } from '@/services/storage';
 import { buildMarkPaths, buildStarPath, buildStaticPaths } from './boardPaths';
 import { BoardGesture, BoardHandlers, HoldPreview } from './gesture';
 import { REGION_COLORS, Theme } from './theme';
@@ -19,6 +20,8 @@ interface Props extends BoardHandlers {
   cell: number;
   theme: Theme;
   patterns: boolean;
+  borders: RegionBorders;
+  gap: CellGap;
   disabled: boolean;
   /** A rejected star to flash red on `cell`; a new `key` replays the flash. */
   flash?: { cell: number; key: number } | null;
@@ -32,12 +35,16 @@ interface Props extends BoardHandlers {
  * of cells without per-cell widgets or hit testing.
  */
 function BoardImpl(props: Props) {
-  const { puzzle, marks, analysis, cell, theme, patterns, disabled, flash, hideStars } = props;
+  const { puzzle, marks, analysis, cell, theme, patterns, borders, gap, disabled, flash, hideStars } = props;
   const size = puzzle.size;
   const board = size * cell;
 
-  const staticPaths = useMemo(() => buildStaticPaths(puzzle, cell), [puzzle, cell]);
-  const markPaths = useMemo(() => buildMarkPaths(puzzle, marks, analysis, cell), [puzzle, marks, analysis, cell]);
+  const staticPaths = useMemo(() => buildStaticPaths(puzzle, cell, gap === 'small'), [puzzle, cell, gap]);
+  const markPaths = useMemo(
+    () => buildMarkPaths(puzzle, marks, analysis, cell, staticPaths.gap),
+    [puzzle, marks, analysis, cell, staticPaths.gap],
+  );
+  const light = borders === 'light';
 
   // Hold preview: the cell being held and how far the star has "charged" (0..1).
   const [holdCell, setHoldCell] = useState(-1);
@@ -80,7 +87,12 @@ function BoardImpl(props: Props) {
         {staticPaths.regions.map((path, g) => (
           <Path key={`r${g}`} path={path} color={REGION_COLORS[staticPaths.colorIndex[g]]} />
         ))}
-        {theme.boardDim > 0 && <Rect x={0} y={0} width={board} height={board} color="black" opacity={theme.boardDim} />}
+        {/* Dims only the cells, so the gaps between spaced cells stay transparent. */}
+        {theme.boardDim > 0 && (
+          <Group clip={staticPaths.cells}>
+            <Rect x={0} y={0} width={board} height={board} color="black" opacity={theme.boardDim} />
+          </Group>
+        )}
         {patterns &&
           staticPaths.patterns.map((pattern, g) => (
             <Group key={`p${g}`} clip={staticPaths.regions[g]}>
@@ -102,14 +114,25 @@ function BoardImpl(props: Props) {
             strokeWidth={Math.max(1, cell * 0.03)}
           />
         </Group>
-        <Path path={staticPaths.grid} color={theme.gridLine} style="stroke" strokeWidth={1} />
-        <Path
-          path={staticPaths.borders}
-          color={theme.regionBorder}
-          style="stroke"
-          strokeWidth={staticPaths.borderWidth}
-          strokeCap="square"
-        />
+        {/* Spaced cells have no lines: the gaps show what's behind the board. Edge to edge, the grid
+            takes the border color. */}
+        {staticPaths.gap === 0 && (
+          <Path
+            path={staticPaths.grid}
+            color={light ? theme.gridLineLight : theme.gridLine}
+            style="stroke"
+            strokeWidth={1}
+          />
+        )}
+        {staticPaths.gap === 0 && borders !== 'hidden' && (
+          <Path
+            path={staticPaths.borders}
+            color={light ? theme.regionBorderLight : theme.regionBorder}
+            style="stroke"
+            strokeWidth={staticPaths.borderWidth}
+            strokeCap="square"
+          />
+        )}
         <Path
           path={markPaths.autoXs}
           color={theme.mark}

@@ -6,11 +6,15 @@ import { createRng, hashSeed, shuffle } from '@/core/rng';
 /** Paths that only change with the puzzle or the board's pixel size. */
 export interface StaticPaths {
   regions: SkPath[];
+  /** Every cell's area (all regions together). */
+  cells: SkPath;
   /** Index into REGION_COLORS for each region. */
   colorIndex: number[];
   grid: SkPath;
   borders: SkPath;
   borderWidth: number;
+  /** Space between cells (0 when they're drawn edge to edge). Gapped boards have no lines. */
+  gap: number;
   patterns: Pattern[];
 }
 
@@ -34,20 +38,31 @@ export interface MarkPaths {
 
 const builder = () => Skia.PathBuilder.Make();
 
-export function buildStaticPaths(puzzle: Puzzle & { featured?: readonly number[] }, cell: number): StaticPaths {
+/**
+ * With `gapped`, cells are drawn as tiles with a transparent gap as wide as a region border between
+ * them. The cell pitch doesn't change, so touches still map to cells the same way.
+ */
+export function buildStaticPaths(
+  puzzle: Puzzle & { featured?: readonly number[] },
+  cell: number,
+  gapped: boolean,
+): StaticPaths {
   const { size, regions } = puzzle;
   const board = size * cell;
   const regionBuilders = Array.from({ length: size }, builder);
+  const cells = builder();
   const grid = builder();
   const borders = builder();
   const borderWidth = Math.max(2, Math.round(cell * 0.06));
+  const gap = gapped ? borderWidth : 0;
 
   for (let i = 0; i < size * size; i++) {
     const r = Math.floor(i / size);
     const c = i % size;
     const x = c * cell;
     const y = r * cell;
-    regionBuilders[regions[i]].addRect(Skia.XYWHRect(x, y, cell, cell));
+    addCell(regionBuilders[regions[i]], x, y, cell, gap);
+    addCell(cells, x, y, cell, gap);
     if (c < size - 1) {
       const target = regions[i + 1] !== regions[i] ? borders : grid;
       target.moveTo(x + cell, y).lineTo(x + cell, y + cell);
@@ -64,10 +79,12 @@ export function buildStaticPaths(puzzle: Puzzle & { featured?: readonly number[]
 
   return {
     regions: regionBuilders.map((b) => b.build()),
+    cells: cells.build(),
     colorIndex,
     grid: grid.build(),
     borders: borders.build(),
     borderWidth,
+    gap,
     patterns: Array.from({ length: size }, (_, k) => buildPattern(k, size, cell)),
   };
 }
@@ -159,7 +176,14 @@ function buildPattern(kind: number, size: number, cell: number): Pattern {
   }
 }
 
-export function buildMarkPaths(puzzle: Puzzle, marks: Marks, analysis: Analysis, cell: number): MarkPaths {
+/** A cell's area: the whole cell, or a slightly rounded tile `gap` smaller when cells are spaced. */
+function addCell(b: SkPathBuilder, x: number, y: number, cell: number, gap: number): void {
+  const rect = Skia.XYWHRect(x + gap / 2, y + gap / 2, cell - gap, cell - gap);
+  if (gap > 0) b.addRRect(Skia.RRectXY(rect, gap, gap));
+  else b.addRect(rect);
+}
+
+export function buildMarkPaths(puzzle: Puzzle, marks: Marks, analysis: Analysis, cell: number, gap: number): MarkPaths {
   const { size } = puzzle;
   const xs = builder();
   const autoXs = builder();
@@ -175,7 +199,7 @@ export function buildMarkPaths(puzzle: Puzzle, marks: Marks, analysis: Analysis,
     const y = Math.floor(i / size) * cell;
     const m = marks[i];
     if (analysis.conflictCells[i]) {
-      conflictCells.addRect(Skia.XYWHRect(x, y, cell, cell));
+      addCell(conflictCells, x, y, cell, gap);
       // Diagonal hatching inside the cell, so conflicts don't rely on red alone.
       for (let t = cell / 4; t < cell * 2; t += cell / 4) {
         const x0 = x + Math.min(t, cell);

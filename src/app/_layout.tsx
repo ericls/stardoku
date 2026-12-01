@@ -1,13 +1,25 @@
 import { Stack } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
+import { useEffect } from 'react';
+import { Platform } from 'react-native';
 import { webBack } from '@/ui/BackButton';
 import { SettingsProvider } from '@/ui/settings';
-import { useTheme } from '@/ui/theme';
+import { Theme, useTheme } from '@/ui/theme';
 
 export default function RootLayout() {
-  const theme = useTheme();
   return (
     <SettingsProvider>
+      <Navigator />
+    </SettingsProvider>
+  );
+}
+
+/** The app's screens; inside SettingsProvider because the theme comes from settings. */
+function Navigator() {
+  const theme = useTheme();
+  useWebTheme(theme);
+  return (
+    <>
       <StatusBar style={theme.dark ? 'light' : 'dark'} />
       <Stack
         screenOptions={{
@@ -31,6 +43,18 @@ export default function RootLayout() {
         />
         <Stack.Screen name="settings" options={{ title: 'Settings', presentation: 'modal', ...webBack('/', theme.text) }} />
       </Stack>
-    </SettingsProvider>
+    </>
   );
+}
+
+/**
+ * On web, keeps the browser chrome (theme-color, from scripts/prepare-web.ts) and native form
+ * controls and scrollbars (color-scheme) in step with the app's theme rather than the system's.
+ */
+function useWebTheme(theme: Theme) {
+  useEffect(() => {
+    if (Platform.OS !== 'web') return;
+    document.documentElement.style.colorScheme = theme.dark ? 'dark' : 'light';
+    document.querySelectorAll('meta[name="theme-color"]').forEach((meta) => meta.setAttribute('content', theme.background));
+  }, [theme]);
 }
