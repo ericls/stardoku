@@ -80,6 +80,8 @@ The top priority is user experience: gestures, haptic feedback, and easy, intuit
 - **Auto-X setting (off by default):** when a star is placed, automatically mark its row, column, region, and neighbors with Xs. Removing the star removes the auto-Xs no other star still accounts for.
 - **Conflicts:** highlight conflicting stars and cells in red (plus hatching) right away, including rows/columns/regions that are fully crossed out. Never block a move.
 - **Win:** detect the solution automatically, then play a celebration animation and show the solve time.
+- **Animations:** the board enters with a wave of cells popping in, then its lines and marks fade in (`src/ui/intro.ts`; the canvas redraws per frame for under a second). A newly placed star swells and settles with a halo and sparkles (`StarLanding` in `Board.tsx`).
+- **Reduced motion:** when the OS asks for it, animations still play but nothing moves or scales: they fade in place instead. (The win flight is the exception: it's skipped, and the stars stay on the board.)
 
 ## Haptics map
 | Event | iOS | Android |

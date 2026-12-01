@@ -147,6 +147,7 @@ export function Game({ puzzle, storage, saved, theme, onNext, nextLabel, challen
                 disabled={over}
                 flash={game.flash}
                 hideStars={flying}
+                reduceMotion={reduceMotion}
                 {...game.handlers}
               />
             </View>

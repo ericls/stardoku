@@ -1,5 +1,6 @@
 import { formatTime } from '../format';
 import { cellAt, cellsBetween } from '../gesture';
+import { cellScale, detailOpacity, fadeOpacity } from '../intro';
 import { boardLayout } from '../layout';
 
 describe('cellAt', () => {
@@ -85,5 +86,33 @@ describe('formatTime', () => {
     expect(formatTime(83_400)).toBe('1:23');
     expect(formatTime(3_723_000)).toBe('1:02:03');
     expect(formatTime(-5)).toBe('0:00');
+  });
+});
+
+describe('board intro', () => {
+  it('grows cells in a wave from the top-left, ending with every cell full size', () => {
+    for (const size of [5, 11]) {
+      expect(cellScale(0, 0, 0, size)).toBe(0);
+      expect(cellScale(1, 0, 0, size)).toBe(1);
+      expect(cellScale(1, size - 1, size - 1, size)).toBe(1);
+    }
+    // Mid-way, the top-left corner is ahead of the bottom-right one.
+    expect(cellScale(0.4, 0, 0, 8)).toBeGreaterThan(cellScale(0.4, 7, 7, 8));
+    expect(cellScale(0.4, 7, 7, 8)).toBe(0);
+  });
+
+  it('settles with only a slight overshoot', () => {
+    const scales = Array.from({ length: 101 }, (_, k) => cellScale(k / 100, 3, 3, 8));
+    expect(Math.max(...scales)).toBeLessThan(1.1);
+    expect(Math.min(...scales)).toBeGreaterThanOrEqual(0);
+  });
+
+  it('fades the lines and marks in at the end, and the whole board with reduced motion', () => {
+    expect(detailOpacity(0)).toBe(0);
+    expect(detailOpacity(0.5)).toBe(0);
+    expect(detailOpacity(1)).toBe(1);
+    expect(fadeOpacity(0)).toBe(0);
+    expect(fadeOpacity(0.5)).toBeGreaterThan(0.5);
+    expect(fadeOpacity(1)).toBe(1);
   });
 });

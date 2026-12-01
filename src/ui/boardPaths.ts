@@ -176,11 +176,37 @@ function buildPattern(kind: number, size: number, cell: number): Pattern {
   }
 }
 
-/** A cell's area: the whole cell, or a slightly rounded tile `gap` smaller when cells are spaced. */
-function addCell(b: SkPathBuilder, x: number, y: number, cell: number, gap: number): void {
-  const rect = Skia.XYWHRect(x + gap / 2, y + gap / 2, cell - gap, cell - gap);
-  if (gap > 0) b.addRRect(Skia.RRectXY(rect, gap, gap));
+/**
+ * A cell's area: the whole cell, or a slightly rounded tile `gap` smaller when cells are spaced.
+ * `scale` shrinks it about its centre (the board's intro).
+ */
+function addCell(b: SkPathBuilder, x: number, y: number, cell: number, gap: number, scale = 1): void {
+  const side = (cell - gap) * scale;
+  const inset = (cell - side) / 2;
+  const rect = Skia.XYWHRect(x + inset, y + inset, side, side);
+  if (gap > 0) b.addRRect(Skia.RRectXY(rect, gap * scale, gap * scale));
   else b.addRect(rect);
+}
+
+/** Region and cell areas for one frame of the board's intro, each cell at `scaleAt(row, col)`. */
+export function buildIntroCells(
+  puzzle: Puzzle,
+  cell: number,
+  gap: number,
+  scaleAt: (row: number, col: number) => number,
+): Pick<StaticPaths, 'regions' | 'cells'> {
+  const { size, regions } = puzzle;
+  const regionBuilders = Array.from({ length: size }, builder);
+  const cells = builder();
+  for (let i = 0; i < size * size; i++) {
+    const r = Math.floor(i / size);
+    const c = i % size;
+    const scale = scaleAt(r, c);
+    if (scale <= 0) continue;
+    addCell(regionBuilders[regions[i]], c * cell, r * cell, cell, gap, scale);
+    addCell(cells, c * cell, r * cell, cell, gap, scale);
+  }
+  return { regions: regionBuilders.map((b) => b.build()), cells: cells.build() };
 }
 
 export function buildMarkPaths(puzzle: Puzzle, marks: Marks, analysis: Analysis, cell: number, gap: number): MarkPaths {
