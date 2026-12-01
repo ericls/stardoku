@@ -28,7 +28,17 @@ export interface LogicResult {
   open: number[];
   /** The hardest technique needed, or 0 if none was. */
   hardest: Technique | 0;
+  /** How many deduction steps used each technique (index = Technique value). */
+  steps: number[];
+  /**
+   * Rough amount of thinking the puzzle takes: steps weighted by how hard their technique is.
+   * Used to order puzzles of the same difficulty from gentler to tougher.
+   */
+  effort: number;
 }
+
+/** Weight of one step of each technique in `effort` (index = Technique value). */
+const EFFORT_WEIGHTS = [0, 0, 1, 2, 4];
 
 /**
  * Solves by deduction only: it never places a star it can't prove, and never backtracks. Every
@@ -54,6 +64,7 @@ export function solveLogically(puzzle: Puzzle): LogicResult {
   const filled = new Array<boolean>(units.length).fill(false);
   const stars: number[] = [];
   let hardest: Technique | 0 = 0;
+  const stepCounts = [0, 0, 0, 0, 0];
 
   const place = (cell: number) => {
     stars.push(cell);
@@ -138,7 +149,7 @@ export function solveLogically(puzzle: Puzzle): LogicResult {
     return false;
   };
 
-  const steps: [Technique, () => boolean][] = [
+  const techniques: [Technique, () => boolean][] = [
     [Technique.Single, single],
     [Technique.Confinement, () => confinement(1, 1)],
     [Technique.WouldEmptyGroup, wouldEmptyGroup],
@@ -149,9 +160,10 @@ export function solveLogically(puzzle: Puzzle): LogicResult {
     // A group with no open cell and no star means the puzzle has no solution.
     if (units.some((cells, u) => !filled[u] && !cells.some((i) => open[i]))) break;
     let progressed = false;
-    for (const [technique, step] of steps) {
+    for (const [technique, step] of techniques) {
       if (step()) {
         if (technique > hardest) hardest = technique;
+        stepCounts[technique]++;
         progressed = true;
         break;
       }
@@ -165,6 +177,8 @@ export function solveLogically(puzzle: Puzzle): LogicResult {
     stars,
     open: solved ? [] : open.flatMap((o, i) => (o ? [i] : [])),
     hardest,
+    steps: stepCounts,
+    effort: stepCounts.reduce((sum, n, t) => sum + n * EFFORT_WEIGHTS[t], 0),
   };
 }
 

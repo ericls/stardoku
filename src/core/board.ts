@@ -7,6 +7,13 @@ export interface Puzzle {
   readonly regions: readonly number[];
 }
 
+/** A puzzle together with its (unique) solution: `solution[row]` is the column of that row's star. */
+export interface SolvedPuzzle extends Puzzle {
+  readonly solution: readonly number[];
+  /** Regions to draw prominently, e.g. the digits on a milestone board. */
+  readonly featured?: readonly number[];
+}
+
 export const Mark = {
   Empty: 0,
   /** X placed by the player. */

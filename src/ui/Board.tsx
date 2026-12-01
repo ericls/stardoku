@@ -1,7 +1,7 @@
 import { Canvas, CornerPathEffect, Group, Path, Rect } from '@shopify/react-native-skia';
 import { memo, useLayoutEffect, useMemo, useState } from 'react';
 import { Animated, Easing, GestureResponderEvent, View } from 'react-native';
-import { Mark, Marks, Puzzle } from '@/core/board';
+import { Mark, Marks, SolvedPuzzle } from '@/core/board';
 import { Analysis } from '@/core/rules';
 import { buildMarkPaths, buildStarPath, buildStaticPaths } from './boardPaths';
 import { BoardGesture, BoardHandlers, HoldPreview } from './gesture';
@@ -10,7 +10,7 @@ import { REGION_COLORS, Theme } from './theme';
 export type { BoardHandlers };
 
 interface Props extends BoardHandlers {
-  puzzle: Puzzle;
+  puzzle: SolvedPuzzle;
   marks: Marks;
   analysis: Analysis;
   cell: number;

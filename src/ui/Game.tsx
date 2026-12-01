@@ -1,8 +1,7 @@
 import { useState } from 'react';
 import { LayoutChangeEvent, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { Mark } from '@/core/board';
-import { GeneratedPuzzle } from '@/core/generator';
+import { Mark, SolvedPuzzle } from '@/core/board';
 import { SavedGame } from '@/services/storage';
 import { Board } from './Board';
 import { Button } from './Button';
@@ -14,21 +13,23 @@ import { Theme } from './theme';
 import { useGame } from './useGame';
 
 interface GameProps {
-  puzzle: GeneratedPuzzle;
+  puzzle: SolvedPuzzle;
   /** Progress track the level belongs to (see practiceTrack). */
   track: string;
   level: number;
   saved: SavedGame | null;
   theme: Theme;
-  /** Called from the win card's "Next level" button. */
+  /** Called from the win card's next button. */
   onNext(): void;
+  /** Label for that button; "Next level" by default. */
+  nextLabel?: string;
 }
 
 /**
  * The playing screen: timer, board, celebration and controls for one puzzle. Shared by practice
  * mode and (later) story mode; the route decides which puzzle and what "next" means.
  */
-export function Game({ puzzle, track, level, saved, theme, onNext }: GameProps) {
+export function Game({ puzzle, track, level, saved, theme, onNext, nextLabel }: GameProps) {
   const insets = useSafeAreaInsets();
   const { settings, update } = useSettings();
   const game = useGame({ puzzle, track, level, saved, autoX: settings.autoX });
@@ -95,6 +96,7 @@ export function Game({ puzzle, track, level, saved, theme, onNext }: GameProps) 
             theme={theme}
             onReplay={game.replay}
             onNext={onNext}
+            nextLabel={nextLabel}
           />
         )}
       </View>

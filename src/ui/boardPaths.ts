@@ -32,7 +32,7 @@ export interface MarkPaths {
 
 const builder = () => Skia.PathBuilder.Make();
 
-export function buildStaticPaths(puzzle: Puzzle, cell: number): StaticPaths {
+export function buildStaticPaths(puzzle: Puzzle & { featured?: readonly number[] }, cell: number): StaticPaths {
   const { size, regions } = puzzle;
   const board = size * cell;
   const regionBuilders = Array.from({ length: size }, builder);
@@ -58,9 +58,7 @@ export function buildStaticPaths(puzzle: Puzzle, cell: number): StaticPaths {
   const half = borderWidth / 2;
   borders.addRect(Skia.XYWHRect(half, half, board - borderWidth, board - borderWidth));
 
-  // Spread the first N (most distinct) colors over regions in a puzzle-specific order, so region
-  // 0 (top of the board) isn't always blue.
-  const colorIndex = shuffle(createRng(hashSeed(size, ...regions)), [...Array(size).keys()]);
+  const colorIndex = assignColors(puzzle);
 
   return {
     regions: regionBuilders.map((b) => b.build()),
@@ -70,6 +68,28 @@ export function buildStaticPaths(puzzle: Puzzle, cell: number): StaticPaths {
     borderWidth,
     patterns: Array.from({ length: size }, (_, k) => buildPattern(k, size, cell)),
   };
+}
+
+/** The most saturated, mutually distinct palette entries, for featured regions (e.g. digits). */
+const FEATURED_COLORS = [0, 1, 5, 3, 6];
+
+/**
+ * Index into REGION_COLORS per region. Uses the first N (most distinct) colors, spread over
+ * regions in a puzzle-specific order so region 0 (top of the board) isn't always blue. Featured
+ * regions get the boldest colors so, e.g., the digits on a milestone board read clearly.
+ */
+function assignColors(puzzle: Puzzle & { featured?: readonly number[] }): number[] {
+  const { size, regions } = puzzle;
+  const featured = (puzzle.featured ?? []).slice(0, FEATURED_COLORS.length);
+  const bold = FEATURED_COLORS.filter((c) => c < size).slice(0, featured.length);
+  const rest = shuffle(
+    createRng(hashSeed(size, ...regions)),
+    [...Array(size).keys()].filter((c) => !bold.includes(c)),
+  );
+  return [...Array(size).keys()].map((g) => {
+    const f = featured.indexOf(g);
+    return f >= 0 && f < bold.length ? bold[f] : rest.shift()!;
+  });
 }
 
 /** One distinct texture per region, covering the whole board; drawn clipped to its region. */

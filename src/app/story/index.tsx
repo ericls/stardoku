@@ -1,0 +1,159 @@
+import { useFocusEffect, useRouter } from 'expo-router';
+import { ComponentRef, useCallback, useRef, useState } from 'react';
+import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { loadProgress, nextLevel, Progress, STORY_TRACK } from '@/services/storage';
+import { isMilestone, STORY_LEVEL_COUNT } from '@/story/levels';
+import { Button } from '@/ui/Button';
+import { Theme, useTheme } from '@/ui/theme';
+
+const COLUMNS = 5;
+const GAP = 10;
+
+/**
+ * Story mode: one run of levels, unlocked in order. The levels are paced in chapters of 10
+ * (see storyPlan), but players just see levels; every 10th is marked as a milestone. Levels the
+ * player hasn't reached yet aren't shown.
+ */
+export default function StoryScreen() {
+  const theme = useTheme();
+  const router = useRouter();
+  const insets = useSafeAreaInsets();
+  // Width available to the level grid, measured (the window width can include a scrollbar).
+  const [gridWidth, setGridWidth] = useState(0);
+  const [progress, setProgress] = useState<Progress | null>(null);
+  const scroll = useRef<ComponentRef<typeof ScrollView>>(null);
+  const scrolled = useRef(false);
+
+  useFocusEffect(
+    useCallback(() => {
+      loadProgress().then(setProgress);
+    }, []),
+  );
+
+  if (!progress) return <View style={{ flex: 1, backgroundColor: theme.background }} />;
+
+  const next = Math.min(nextLevel(progress, STORY_TRACK), STORY_LEVEL_COUNT + 1);
+  const finished = next > STORY_LEVEL_COUNT;
+  const solved = progress[STORY_TRACK] ?? {};
+  // Only levels the player has reached are shown: everything solved, plus the next one.
+  const reached = Math.min(next, STORY_LEVEL_COUNT);
+  const tile = Math.floor((gridWidth - GAP * (COLUMNS - 1)) / COLUMNS);
+  const open = (level: number) => router.push({ pathname: '/story/[level]', params: { level: String(level) } });
+
+  return (
+    <ScrollView
+      ref={scroll}
+      style={{ backgroundColor: theme.background }}
+      contentContainerStyle={[styles.content, { paddingBottom: insets.bottom + 24 }]}
+    >
+      <View
+        style={[styles.continue, { backgroundColor: theme.surface, borderColor: theme.border }]}
+        onLayout={(e) => setGridWidth(e.nativeEvent.layout.width)}
+      >
+        <Text style={[styles.continueTitle, { color: theme.text }]}>
+          {finished ? 'Story complete!' : `Level ${next}`}
+        </Text>
+        <Text style={[styles.continueDetail, { color: theme.textMuted }]}>
+          {finished
+            ? `All ${STORY_LEVEL_COUNT} levels solved. Replay any of them below.`
+            : `${next - 1} of ${STORY_LEVEL_COUNT} solved`}
+        </Text>
+        {!finished && (
+          <View style={styles.continueButton}>
+            <Button label={next === 1 ? 'Start' : 'Continue'} theme={theme} primary onPress={() => open(next)} />
+          </View>
+        )}
+      </View>
+
+      <View
+        style={[styles.grid, { width: gridWidth || undefined }]}
+        onLayout={(e) => {
+          // Open scrolled so the next level is in view, with a couple of solved rows above it.
+          const row = Math.floor((reached - 1) / COLUMNS);
+          if (scrolled.current || tile <= 0 || row < 3) return;
+          scrolled.current = true;
+          scroll.current?.scrollTo({ y: e.nativeEvent.layout.y + (row - 2) * (tile + GAP), animated: false });
+        }}
+      >
+        {tile > 0 &&
+          Array.from({ length: reached }, (_, i) => i + 1).map((level) => (
+            <LevelTile
+              key={level}
+              level={level}
+              size={tile}
+              theme={theme}
+              solved={!!solved[level]}
+              onPress={() => open(level)}
+            />
+          ))}
+      </View>
+      {!finished && (
+        <Text style={[styles.ahead, { color: theme.textMuted }]}>
+          {STORY_LEVEL_COUNT - reached === 1 ? 'One more level ahead' : `${STORY_LEVEL_COUNT - reached} more levels ahead`}
+        </Text>
+      )}
+    </ScrollView>
+  );
+}
+
+/** A solved level (filled), or the next level to play (outlined). */
+function LevelTile({
+  level,
+  size,
+  theme,
+  solved,
+  onPress,
+}: {
+  level: number;
+  size: number;
+  theme: Theme;
+  solved: boolean;
+  onPress(): void;
+}) {
+  const milestone = isMilestone(level);
+  return (
+    <Pressable
+      onPress={onPress}
+      accessibilityRole="button"
+      accessibilityLabel={`Level ${level}${milestone ? ', milestone' : ''}, ${solved ? 'solved' : 'next to play'}`}
+      style={({ pressed }) => [
+        styles.tile,
+        {
+          width: size,
+          height: size,
+          borderRadius: milestone ? size / 2 : 14,
+          backgroundColor: solved ? theme.accent : theme.surface,
+          borderColor: theme.accent,
+          borderWidth: solved ? 1 : 3,
+          opacity: pressed ? 0.7 : 1,
+        },
+      ]}
+    >
+      <Text style={[styles.tileNumber, { color: solved ? theme.accentText : theme.text, fontSize: size > 56 ? 20 : 17 }]}>
+        {level}
+      </Text>
+      {milestone && <Text style={[styles.tileStar, { color: solved ? theme.accentText : theme.star }]}>★</Text>}
+    </Pressable>
+  );
+}
+
+const styles = StyleSheet.create({
+  content: { padding: 16, gap: 24, alignItems: 'center' },
+  continue: {
+    maxWidth: 560,
+    width: '100%',
+    borderRadius: 20,
+    borderWidth: 1,
+    padding: 20,
+    gap: 4,
+  },
+  continueTitle: { fontSize: 22, fontWeight: '700' },
+  continueDetail: { fontSize: 15 },
+  continueButton: { flexDirection: 'row', marginTop: 12 },
+  grid: { flexDirection: 'row', flexWrap: 'wrap', gap: GAP },
+  tile: { alignItems: 'center', justifyContent: 'center' },
+  tileNumber: { fontWeight: '700', fontVariant: ['tabular-nums'] },
+  tileStar: { fontSize: 12, marginTop: -2 },
+  ahead: { fontSize: 14, textAlign: 'center' },
+});

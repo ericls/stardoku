@@ -1,7 +1,7 @@
 import { useFocusEffect } from 'expo-router';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AppState } from 'react-native';
-import { Mark } from '@/core/board';
+import { Mark, SolvedPuzzle } from '@/core/board';
 import {
   canRedo,
   canUndo,
@@ -16,8 +16,8 @@ import {
   tapCell,
   undo,
 } from '@/core/game';
-import { GeneratedPuzzle } from '@/core/generator';
 import { analyze, Analysis } from '@/core/rules';
+import { EMPTY_STATS, LevelResult, PlayStats, withStarPlaced, withUndo } from '@/core/stats';
 import { haptics } from '@/services/haptics';
 import { deleteGame, recordSolve, SavedGame, saveGame } from '@/services/storage';
 import { BoardHandlers } from './gesture';
@@ -25,6 +25,7 @@ import { BoardHandlers } from './gesture';
 interface Snapshot {
   game: GameState;
   analysis: Analysis;
+  stats: PlayStats;
 }
 
 export interface SolveResult {
@@ -36,7 +37,7 @@ export interface SolveResult {
 const SAVE_DELAY_MS = 400;
 
 export interface GameOptions {
-  puzzle: GeneratedPuzzle;
+  puzzle: SolvedPuzzle;
   /** Progress track the level belongs to (see practiceTrack). */
   track: string;
   level: number;
@@ -48,7 +49,7 @@ export function useGame({ puzzle, track, level, saved, autoX }: GameOptions) {
   const restorable = saved !== null && saved.regions.join() === puzzle.regions.join();
   const [snap, setSnap] = useState<Snapshot>(() => {
     const game = newGame(puzzle, restorable ? (saved.marks as Mark[]) : undefined);
-    return { game, analysis: analyze(puzzle, game.marks) };
+    return { game, analysis: analyze(puzzle, game.marks), stats: restorable ? saved.stats : EMPTY_STATS };
   });
   const snapRef = useRef(snap);
   const [result, setResult] = useState<SolveResult | null>(null);
@@ -76,6 +77,7 @@ export function useGame({ puzzle, track, level, saved, autoX }: GameOptions) {
       regions: [...puzzle.regions],
       marks: [...snapRef.current.game.marks],
       elapsedMs: elapsed(),
+      stats: snapRef.current.stats,
     });
   }, [puzzle, track, level, elapsed]);
 
@@ -105,14 +107,15 @@ export function useGame({ puzzle, track, level, saved, autoX }: GameOptions) {
   );
 
   // --- Moves ---
+  /** Applies a move; `count` updates the play stats, only if the move changed the board. */
   const apply = useCallback(
-    (move: (g: GameState) => GameState) => {
+    (move: (g: GameState) => GameState, count?: (stats: PlayStats) => PlayStats) => {
       const prev = snapRef.current;
       if (prev.analysis.solved) return;
       const game = move(prev.game);
       if (game === prev.game) return;
       const analysis = analyze(puzzle, game.marks);
-      const next = { game, analysis };
+      const next = { game, analysis, stats: count ? count(prev.stats) : prev.stats };
       snapRef.current = next;
       setSnap(next);
 
@@ -121,12 +124,12 @@ export function useGame({ puzzle, track, level, saved, autoX }: GameOptions) {
         const t = timer.current;
         if (t.since !== null) t.accumulated += Date.now() - t.since;
         t.since = null;
-        const timeMs = t.accumulated;
+        const solve: LevelResult = { timeMs: t.accumulated, stats: next.stats, completedAt: Date.now() };
         if (saveTimer.current) clearTimeout(saveTimer.current);
         deleteGame(track, level);
-        recordSolve(track, level, timeMs).then((progress) => {
-          const bestMs = progress[track]?.[level] ?? timeMs;
-          setResult({ timeMs, bestMs, newBest: bestMs === timeMs });
+        recordSolve(track, level, solve).then((progress) => {
+          const best = progress[track]?.[level]?.best ?? solve;
+          setResult({ timeMs: solve.timeMs, bestMs: best.timeMs, newBest: best.completedAt === solve.completedAt });
         });
         return;
       }
@@ -159,7 +162,12 @@ export function useGame({ puzzle, track, level, saved, autoX }: GameOptions) {
   const handlers: BoardHandlers = useMemo(
     () => ({
       onTap: (cell) => apply((g) => tapCell(g, cell)),
-      onLongPress: (cell) => apply((g) => placeStar(g, cell, opts)),
+      // The only way a star gets placed, so this is where right and wrong stars are counted.
+      onLongPress: (cell) =>
+        apply(
+          (g) => placeStar(g, cell, opts),
+          (stats) => withStarPlaced(stats, puzzle.solution[Math.floor(cell / puzzle.size)] === cell % puzzle.size),
+        ),
       onStrokeStart: (cell) => {
         stroke.current = { mode: strokeModeFor(snapRef.current.game.marks, cell), changed: false };
         paint(cell);
@@ -169,12 +177,12 @@ export function useGame({ puzzle, track, level, saved, autoX }: GameOptions) {
         stroke.current.changed = false;
       },
     }),
-    [apply, paint, opts],
+    [apply, paint, opts, puzzle],
   );
 
   const replay = useCallback(() => {
     const game = newGame(puzzle);
-    const next = { game, analysis: analyze(puzzle, game.marks) };
+    const next = { game, analysis: analyze(puzzle, game.marks), stats: EMPTY_STATS };
     snapRef.current = next;
     setSnap(next);
     setResult(null);
@@ -190,7 +198,7 @@ export function useGame({ puzzle, track, level, saved, autoX }: GameOptions) {
     handlers,
     canUndo: canUndo(snap.game),
     canRedo: canRedo(snap.game),
-    undo: useCallback(() => apply(undo), [apply]),
+    undo: useCallback(() => apply(undo, withUndo), [apply]),
     redo: useCallback(() => apply(redo), [apply]),
     clear: useCallback(() => apply(clearBoard), [apply]),
     replay,

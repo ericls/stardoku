@@ -1,5 +1,6 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Difficulty, isDifficulty } from '@/core/difficulty';
+import { LevelRecord, LevelResult, parseStats, PlayStats, withResult } from '@/core/stats';
 
 /**
  * Local persistence for settings and progress. Everything lives on the device, so the app works
@@ -8,12 +9,13 @@ import { Difficulty, isDifficulty } from '@/core/difficulty';
  */
 
 const KEY_SETTINGS = 'stardoku:v1:settings';
-const KEY_PROGRESS = 'stardoku:v1:progress';
+// v2: per-level records (first/best result with play stats) instead of a bare best time.
+const KEY_PROGRESS = 'stardoku:v2:progress';
 const gameKey = (track: string, level: number) => `stardoku:v1:game:${track}:${level}`;
 
 /**
- * A track is one sequence of levels with its own progress, e.g. `practice:hard:8`. Story mode
- * will add its own tracks (e.g. per chapter) without touching the storage format.
+ * A track is one sequence of levels with its own progress, e.g. `practice:hard:8` or `story`.
+ * New modes add tracks without touching the storage format.
  */
 export function practiceTrack(difficulty: Difficulty, size: number): string {
   return `practice:${difficulty}:${size}`;
@@ -35,14 +37,18 @@ export const DEFAULT_SETTINGS: Settings = {
   practiceDifficulty: 'easy',
 };
 
-/** Best solve time in ms, keyed by track then level. */
-export type Progress = Record<string, Record<string, number>>;
+export const STORY_TRACK = 'story';
+
+/** What the player has solved: a record per level, keyed by track then level. */
+export type Progress = Record<string, Record<string, LevelRecord>>;
 
 export interface SavedGame {
   /** The region map the marks belong to; a save for a different map is ignored. */
   regions: number[];
   marks: number[];
   elapsedMs: number;
+  /** Play stats so far, so leaving and coming back doesn't reset them. */
+  stats: PlayStats;
 }
 
 async function readJson<T>(key: string): Promise<T | null> {
@@ -76,19 +82,19 @@ export async function loadProgress(): Promise<Progress> {
   return (await readJson<Progress>(KEY_PROGRESS)) ?? {};
 }
 
-/** Records a solve and returns the updated progress. Keeps the faster time if solved before. */
-export async function recordSolve(track: string, level: number, timeMs: number): Promise<Progress> {
+/** Records a solve and returns the updated progress (first clear, fastest clear, solve count). */
+export async function recordSolve(track: string, level: number, result: LevelResult): Promise<Progress> {
   const progress = await loadProgress();
   const byTrack = { ...progress[track] };
-  const prev = byTrack[level];
-  byTrack[level] = prev === undefined ? timeMs : Math.min(prev, timeMs);
+  byTrack[level] = withResult(byTrack[level], result);
   const next = { ...progress, [track]: byTrack };
   await writeJson(KEY_PROGRESS, next);
   return next;
 }
 
-export function loadGame(track: string, level: number): Promise<SavedGame | null> {
-  return readJson<SavedGame>(gameKey(track, level));
+export async function loadGame(track: string, level: number): Promise<SavedGame | null> {
+  const saved = await readJson<SavedGame>(gameKey(track, level));
+  return saved && { ...saved, stats: parseStats(saved.stats) };
 }
 
 export function saveGame(track: string, level: number, game: SavedGame): Promise<void> {

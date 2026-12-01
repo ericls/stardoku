@@ -1,6 +1,9 @@
-import { Stack, useRouter } from 'expo-router';
+import { Stack, useFocusEffect, useRouter } from 'expo-router';
+import { useCallback, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { loadProgress, nextLevel, STORY_TRACK } from '@/services/storage';
+import { STORY_LEVEL_COUNT } from '@/story/levels';
 import { SettingsButton } from '@/ui/SettingsButton';
 import { Theme, useTheme } from '@/ui/theme';
 
@@ -9,6 +12,18 @@ export default function Home() {
   const theme = useTheme();
   const router = useRouter();
   const insets = useSafeAreaInsets();
+  const [storyNext, setStoryNext] = useState<number | null>(null);
+  useFocusEffect(
+    useCallback(() => {
+      loadProgress().then((p) => setStoryNext(nextLevel(p, STORY_TRACK)));
+    }, []),
+  );
+  const storyDetail =
+    storyNext === null || storyNext === 1
+      ? `${STORY_LEVEL_COUNT} hand-picked levels, each a little harder.`
+      : storyNext > STORY_LEVEL_COUNT
+        ? 'Complete! Replay any level.'
+        : `Level ${storyNext} of ${STORY_LEVEL_COUNT}`;
   return (
     <>
       <Stack.Screen options={{ headerRight: () => <SettingsButton theme={theme} /> }} />
@@ -22,8 +37,7 @@ export default function Home() {
         <ModeCard
           theme={theme}
           title="Story"
-          detail="Hand-made puzzles, chapter by chapter."
-          badge="Coming soon"
+          detail={storyDetail}
           onPress={() => router.push('/story')}
         />
         <ModeCard

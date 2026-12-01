@@ -17,7 +17,8 @@ export default function RootLayout() {
         }}
       >
         <Stack.Screen name="index" options={{ title: 'Stardoku' }} />
-        <Stack.Screen name="story" options={{ title: 'Story' }} />
+        <Stack.Screen name="story/index" options={{ title: 'Story' }} />
+        <Stack.Screen name="story/[level]" options={{ title: '', gestureEnabled: false }} />
         <Stack.Screen name="practice/index" options={{ title: 'Practice' }} />
         {/* The left screen edge is part of the board on small phones; keep swipe-back from eating drags. */}
         <Stack.Screen name="practice/[size]" options={{ title: '', gestureEnabled: false }} />

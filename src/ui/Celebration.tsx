@@ -11,12 +11,13 @@ interface Props {
   theme: Theme;
   onNext(): void;
   onReplay(): void;
+  nextLabel?: string;
 }
 
 const PIECES = 36;
 
 /** A burst of stars plus a results card. The burst is skipped when the OS asks for reduced motion. */
-export function Celebration({ timeMs, bestMs, newBest, theme, onNext, onReplay }: Props) {
+export function Celebration({ timeMs, bestMs, newBest, theme, onNext, onReplay, nextLabel = 'Next level' }: Props) {
   const [burst] = useState(() => new Animated.Value(0));
   const [card] = useState(() => new Animated.Value(0));
   const [reduceMotion, setReduceMotion] = useState(false);
@@ -129,7 +130,7 @@ export function Celebration({ timeMs, bestMs, newBest, theme, onNext, onReplay }
                 { backgroundColor: theme.accent, borderColor: theme.accent, opacity: pressed ? 0.75 : 1 },
               ]}
             >
-              <Text style={[styles.buttonText, { color: theme.accentText }]}>Next level</Text>
+              <Text style={[styles.buttonText, { color: theme.accentText }]}>{nextLabel}</Text>
             </Pressable>
           </View>
         </Animated.View>

@@ -10,7 +10,7 @@ The top priority is user experience: gestures, haptic feedback, and easy, intuit
 - Package manager is **pnpm** (not npm/yarn/bun). Where AGENTS.md says `npx`, use `pnpm exec` (or `pnpm dlx` for tools that aren't dependencies). Add dependencies with `pnpm exec expo install <pkg>`, which picks SDK-compatible versions and runs pnpm.
 - pnpm uses its default isolated layout (supported by Expo since SDK 54). Dependency build scripts must be approved or denied in `pnpm-workspace.yaml` (`allowBuilds`).
 - Toolchain comes from `flake.nix`: `nix develop` (node, pnpm, watchman) or `nix develop .#android` (plus Android SDK and `run-test-emulator`). `nix run .#emulator` boots the emulator on its own.
-- Checks: `pnpm exec tsc --noEmit`, `pnpm lint`, `pnpm test`.
+- Checks: `pnpm typecheck` (app and scripts), `pnpm lint`, `pnpm test`.
 - Web (`pnpm web`) is a dev convenience. `package.json` `main` is the extensionless `index`, so native uses `index.ts` and web uses `index.web.ts`. The web entry loads Skia's CanvasKit WebAssembly before requiring the router, because Skia binds to CanvasKit when its module is evaluated. `public/canvaskit.wasm` is copied by the `postinstall` script and gitignored.
 
 ## Game rules
@@ -20,7 +20,11 @@ The top priority is user experience: gestures, haptic feedback, and easy, intuit
 - Every puzzle must have exactly one solution and be solvable by deduction alone, with no guessing. The generator keeps a puzzle only if the logic solver (`src/core/logic.ts`) finishes it; its techniques are ranked, and the hardest one needed is stored as `difficulty`.
 
 ## Modes
-- **Story** (placeholder screen for now, `src/app/story.tsx`): hand-made levels, chapter by chapter; wrong stars will be penalised. Reuse `src/ui/Game.tsx` for it and give each chapter its own progress track.
+- **Story** (`src/app/story/`): 200 fixed levels, unlocked in order, on the `story` track. Players see one continuous run of levels; chapters (groups of 10) are only an internal pacing structure and aren't shown in the UI. Every 10th level is marked as a milestone. Only reached levels (solved ones plus the next) are listed; upcoming levels stay hidden.
+  - The pacing plan is `src/core/storyPlan.ts`: board size grows per chapter (5×5 → 11×11) with smaller "breather" levels mixed in; each chapter opens easy and rises; hard puzzles appear only at chapter finales until level 100, then once or twice mid-chapter.
+  - Chapter finales (every 10th level) are the chapter's peak, and their regions spell the level number (`src/core/glyphs.ts`). Numbers that can't be drawn (80, 180, and 200, whose two 0s always leave a second solution) get a big star-shaped region instead.
+  - Levels are data, not generated on the device: `pnpm build:story` (scripts/build-story.ts) builds `src/story/levels.json` deterministically from the plan. Tests check every shipped level is valid, unique, guess-free and matches the plan. Don't regenerate shipped levels casually: players' progress and saves refer to them.
+  - Scoring isn't implemented, but is prepared for: `placeStar` is the only way to place a star, `useGame` counts stars placed, wrong stars (vs. the known solution) and undos (`src/core/stats.ts`), saves them with in-progress games, and each solve stores the first and fastest result per level (`LevelRecord`).
 - **Practice** (`src/app/practice/`): endless generated puzzles. The player picks a difficulty (remembered in settings) and a size; each (difficulty, size) is a track (`practice:hard:8`) with its own levels, best times and saved games.
 - Difficulty comes from the hardest deduction the logic solver needs (`src/core/difficulty.ts`): easy = singles and confinement, medium = "a star here would empty a group", hard = confinement across several groups. The generator retries until a puzzle matches the requested difficulty; every difficulty occurs at every size.
 
@@ -69,4 +73,4 @@ The top priority is user experience: gestures, haptic feedback, and easy, intuit
 - The board must stay at 60/120 fps while dragging.
 - Every board size (5×5 to 11×11) is playable on every screen; the board fills the available width and height (`src/ui/layout.ts`). When cells drop below 44pt the side gutter shrinks to 8pt to keep them as large as possible. Other controls keep 44pt+ touch targets.
 - Never rely on color alone: region colors use a colorblind-safe palette (Paul Tol), region borders are always thick, and there's an optional per-region pattern mode.
-- Run `pnpm exec tsc --noEmit`, `pnpm lint`, and `pnpm test` before considering any change done.
+- Run `pnpm typecheck`, `pnpm lint`, and `pnpm test` before considering any change done.
