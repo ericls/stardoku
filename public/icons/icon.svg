@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+<!-- Web app icon. Regenerate the PNGs next to it with:
+     for s in 512 192 180 48; do rsvg-convert -w $s -h $s icon.svg -o icon-$s.png; done -->
+<rect x="0" y="0" width="128" height="128" fill="#99DDFF"/>
+<rect x="128" y="0" width="128" height="128" fill="#99DDFF"/>
+<rect x="256" y="0" width="128" height="128" fill="#77AADD"/>
+<rect x="384" y="0" width="128" height="128" fill="#77AADD"/>
+<rect x="0" y="128" width="128" height="128" fill="#99DDFF"/>
+<rect x="128" y="128" width="128" height="128" fill="#99DDFF"/>
+<rect x="256" y="128" width="128" height="128" fill="#77AADD"/>
+<rect x="384" y="128" width="128" height="128" fill="#77AADD"/>
+<rect x="0" y="256" width="128" height="128" fill="#FFAABB"/>
+<rect x="128" y="256" width="128" height="128" fill="#FFAABB"/>
+<rect x="256" y="256" width="128" height="128" fill="#FFAABB"/>
+<rect x="384" y="256" width="128" height="128" fill="#77AADD"/>
+<rect x="0" y="384" width="128" height="128" fill="#FFAABB"/>
+<rect x="128" y="384" width="128" height="128" fill="#FFAABB"/>
+<rect x="256" y="384" width="128" height="128" fill="#FFAABB"/>
+<rect x="384" y="384" width="128" height="128" fill="#77AADD"/>
+<path d="M128 0V512M0 128H512 M256 0V512M0 256H512 M384 0V512M0 384H512" stroke="#1D1B16" stroke-opacity="0.18" stroke-width="3"/>
+<path d="M256 0V128 M0 256H128 M256 128V256 M128 256H256 M256 256H384 M384 256V384 M384 384V512" stroke="#1D1B16" stroke-width="14" stroke-linecap="square"/>
+<polygon points="256.0,98.0 301.0,206.1 417.7,215.5 328.8,291.6 355.9,405.5 256.0,344.5 156.1,405.5 183.2,291.6 94.3,215.5 211.0,206.1" fill="#FFC21A" stroke="#1D1B16" stroke-width="16" stroke-linejoin="round"/>
+</svg>

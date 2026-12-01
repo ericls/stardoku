@@ -7,6 +7,9 @@ node_modules/
 .expo/
 dist/
 web-build/
+
+# Cloudflare (wrangler's local state)
+.wrangler/
 expo-env.d.ts
 
 # Native

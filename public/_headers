@@ -1,0 +1,23 @@
+# Cloudflare Pages response headers (https://developers.cloudflare.com/pages/configuration/headers/).
+# `expo export` copies public/ into dist/, so this lands at the site root.
+
+/*
+  X-Content-Type-Options: nosniff
+  Referrer-Policy: strict-origin-when-cross-origin
+
+# Bundles and assets have content hashes in their names, so they never change.
+/_expo/static/*
+  Cache-Control: public, max-age=31536000, immutable
+/assets/*
+  Cache-Control: public, max-age=31536000, immutable
+
+# These keep their names across releases, so browsers must revalidate them (an unchanged file is
+# a small 304). Caching the wasm for longer could pair a new bundle with an old CanvasKit after a
+# Skia upgrade; sw.js must be fresh for offline copies to update. index.html keeps Pages' default,
+# which also revalidates.
+/canvaskit.wasm
+  Cache-Control: no-cache
+/sw.js
+  Cache-Control: no-cache
+/manifest.webmanifest
+  Cache-Control: no-cache

@@ -39,7 +39,9 @@
     "typecheck": "tsc --noEmit && tsc --noEmit -p scripts",
     "lint": "expo lint",
     "postinstall": "setup-skia-web public",
-    "build:story": "tsx scripts/build-story.ts"
+    "build:story": "tsx scripts/build-story.ts",
+    "build:web": "expo export -p web && tsx scripts/prepare-web.ts dist",
+    "deploy:web": "tsx scripts/deploy-web.ts"
   },
   "private": true,
   "jest": {

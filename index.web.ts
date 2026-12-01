@@ -26,6 +26,19 @@ document.addEventListener('contextmenu', (e) => {
   if (e.target instanceof Element && e.target.closest('#stardoku-board')) e.preventDefault();
 });
 
+// Offline play: the service worker (dist/sw.js, written by `pnpm build:web`) downloads the whole
+// game. Release builds only: the dev server has no sw.js, and caching would hide reloads.
+if (process.env.NODE_ENV === 'production' && 'serviceWorker' in navigator) {
+  navigator.serviceWorker.register('/sw.js').catch((error: unknown) => {
+    console.warn('Offline mode unavailable', error);
+  });
+  // Ask the browser not to evict saves and the offline copy under storage pressure. Only once
+  // installed: there it's granted quietly, while some browsers ask with a prompt in a tab.
+  if (window.matchMedia('(display-mode: standalone)').matches) {
+    navigator.storage?.persist?.().catch(() => {});
+  }
+}
+
 // On web, Skia draws with CanvasKit (WebAssembly). Skia binds to it as soon as its module is
 // evaluated, and the router evaluates every route up front, so CanvasKit must finish loading
 // before the router starts. `pnpm install` copies canvaskit.wasm into public/ (postinstall).

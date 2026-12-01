@@ -12,6 +12,29 @@ The top priority is user experience: gestures, haptic feedback, and easy, intuit
 - Toolchain comes from `flake.nix`: `nix develop` (node, pnpm, watchman) or `nix develop .#android` (plus Android SDK and `run-test-emulator`). `nix run .#emulator` boots the emulator on its own.
 - Checks: `pnpm typecheck` (app and scripts), `pnpm lint`, `pnpm test`.
 - Web (`pnpm web`) is a dev convenience. `package.json` `main` is the extensionless `index`, so native uses `index.ts` and web uses `index.web.ts`. The web entry loads Skia's CanvasKit WebAssembly before requiring the router, because Skia binds to CanvasKit when its module is evaluated. `public/canvaskit.wasm` is copied by the `postinstall` script and gitignored.
+- The web release is hosted on Cloudflare Pages; `wrangler` comes from the flake.
+  - Releases are uploaded from the command line only, with `pnpm deploy:web` (`scripts/deploy-web.ts`). There's no CD and the repo isn't connected to Pages; that may come later.
+  - Everything about where a release goes lives in that script, not in a committed `wrangler.toml`, so forks don't inherit deploy config.
+    - The account comes from `wrangler login`, or from `CLOUDFLARE_API_TOKEN`; `CLOUDFLARE_ACCOUNT_ID` picks one if the login reaches several.
+    - Deploy targets are passed as arguments: `pnpm deploy:web [--domain <domain>] [--project <name>]`.
+      - `--domain`: a custom domain, attached through the Cloudflare API, since wrangler can't attach one.
+      - `--project`: the project name, `stardoku` by default.
+    - The script creates the project on the first deploy.
+    - Every deploy goes to the production branch (`main`), so it always goes live.
+  - `pnpm build:web` runs `expo export -p web` into `dist/`, then `scripts/prepare-web.ts`, which does three things:
+    - Pages never uploads folders named `node_modules`, which is where Expo puts package assets, so it renames those folders and rewrites the bundle URIs that point into them.
+    - It adds the web app manifest (`public/manifest.webmanifest`), icons and theme color to `index.html`.
+    - It writes `sw.js`.
+  - Offline play: `sw.js` is `scripts/service-worker.js`, prefixed with the build's version (a content hash) and its file list.
+    - It downloads the whole build on the first visit and serves the cached app for every page, so the game starts offline.
+    - A new release installs in the background and runs on the next launch. The previous release's cache is kept, so an open page can still load its lazy chunks.
+    - `index.web.ts` registers it in release builds only.
+    - It needs HTTPS (or localhost), so it doesn't run when testing over the LAN.
+  - Web icons are drawn in `public/icons/icon.svg`; the PNGs next to it are rendered from it (command in the file). The native app icon in `assets/` is still Expo's placeholder.
+  - `public/_headers` sets cache headers: hashed bundles and assets are cached forever; `index.html` and `canvaskit.wasm` revalidate.
+  - There's no `404.html`, so Pages serves `index.html` for deep links like `/story/12`.
+  - Serve from a domain root: CanvasKit loads from `/canvaskit.wasm`.
+  - Saves live in the browser's storage for the domain, so changing domains loses players' progress.
 
 ## Game rules
 - The board is an N×N grid split into N colored regions.
@@ -31,7 +54,7 @@ The top priority is user experience: gestures, haptic feedback, and easy, intuit
 ## Product constraints
 - Never show ads. Don't add ad SDKs or ad-related code.
 - No social features in v1 (accounts, leaderboards, sharing). Keep the architecture open so they could be added later.
-- Must work fully offline. Puzzles are generated on-device from a seed per (size, level); there are no puzzle files.
+- Must work fully offline, on the web too (service worker). Practice puzzles are generated on the device; story levels ship with the app (`src/story/levels.json`).
 - Targets iOS and Android from one codebase.
 
 ## Tech stack

@@ -62,6 +62,8 @@
         pkgs.nodejs_22
         pkgs.pnpm
         pkgs.watchman
+        # Cloudflare's CLI, for `pnpm deploy:web` (Pages).
+        pkgs.wrangler
       ];
     in
     {
