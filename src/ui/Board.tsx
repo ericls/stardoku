@@ -1,5 +1,5 @@
 import { Canvas, CornerPathEffect, Group, Path, Rect } from '@shopify/react-native-skia';
-import { memo, useLayoutEffect, useMemo, useState } from 'react';
+import { memo, useEffect, useLayoutEffect, useMemo, useState } from 'react';
 import { Animated, Easing, GestureResponderEvent, View } from 'react-native';
 import { Mark, Marks, SolvedPuzzle } from '@/core/board';
 import { Analysis } from '@/core/rules';
@@ -9,6 +9,9 @@ import { REGION_COLORS, Theme } from './theme';
 
 export type { BoardHandlers };
 
+/** DOM id of the board on web. */
+export const BOARD_ID = 'stardoku-board';
+
 interface Props extends BoardHandlers {
   puzzle: SolvedPuzzle;
   marks: Marks;
@@ -17,6 +20,8 @@ interface Props extends BoardHandlers {
   theme: Theme;
   patterns: boolean;
   disabled: boolean;
+  /** A rejected star to flash red on `cell`; a new `key` replays the flash. */
+  flash?: { cell: number; key: number } | null;
 }
 
 /**
@@ -25,7 +30,7 @@ interface Props extends BoardHandlers {
  * of cells without per-cell widgets or hit testing.
  */
 function BoardImpl(props: Props) {
-  const { puzzle, marks, analysis, cell, theme, patterns, disabled } = props;
+  const { puzzle, marks, analysis, cell, theme, patterns, disabled, flash } = props;
   const size = puzzle.size;
   const board = size * cell;
 
@@ -62,6 +67,8 @@ function BoardImpl(props: Props) {
   return (
     <View
       {...responder}
+      // Lets the web build target the board with CSS (see index.web.ts).
+      nativeID={BOARD_ID}
       style={{ width: board, height: board }}
       accessible
       accessibilityLabel={`${size} by ${size} board, ${analysis.starCount} of ${size} stars placed`}
@@ -117,6 +124,14 @@ function BoardImpl(props: Props) {
           strokeWidth={markPaths.xWidth}
           strokeCap="round"
         />
+        <Path
+          path={markPaths.lockedXs}
+          color={theme.conflict}
+          opacity={0.85}
+          style="stroke"
+          strokeWidth={markPaths.xWidth * 1.15}
+          strokeCap="round"
+        />
         {[
           { path: markPaths.stars, fill: theme.star },
           { path: markPaths.conflictStars, fill: theme.conflict },
@@ -137,10 +152,43 @@ function BoardImpl(props: Props) {
           </Group>
         ))}
       </Canvas>
+      {flash && <RejectedStar key={flash.key} cell={cell} index={flash.cell} size={size} theme={theme} />}
       {holdCell !== -1 && marks[holdCell] !== Mark.Star && (
         <HoldGhost cell={cell} index={holdCell} size={size} charge={charge} theme={theme} />
       )}
     </View>
+  );
+}
+
+/** A red star that pops and fades where a wrong star was refused (story mode's sparks). */
+function RejectedStar({ cell, index, size, theme }: { cell: number; index: number; size: number; theme: Theme }) {
+  const path = useMemo(() => buildStarPath(cell), [cell]);
+  const [t] = useState(() => new Animated.Value(0));
+  useEffect(() => {
+    Animated.timing(t, { toValue: 1, duration: 700, easing: Easing.out(Easing.quad), useNativeDriver: true }).start();
+  }, [t]);
+  return (
+    <Animated.View
+      pointerEvents="none"
+      style={{
+        position: 'absolute',
+        left: (index % size) * cell,
+        top: Math.floor(index / size) * cell,
+        width: cell,
+        height: cell,
+        opacity: t.interpolate({ inputRange: [0, 0.5, 1], outputRange: [1, 0.9, 0] }),
+        transform: [{ scale: t.interpolate({ inputRange: [0, 0.3, 1], outputRange: [1, 1.15, 0.9] }) }],
+      }}
+    >
+      <Canvas style={{ width: cell, height: cell }}>
+        <Path path={path} color={theme.conflict}>
+          <CornerPathEffect r={cell * 0.035} />
+        </Path>
+        <Path path={path} color={theme.starOutline} style="stroke" strokeWidth={Math.max(1.5, cell * 0.045)} strokeJoin="round">
+          <CornerPathEffect r={cell * 0.035} />
+        </Path>
+      </Canvas>
+    </Animated.View>
   );
 }
 

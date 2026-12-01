@@ -7,9 +7,12 @@ import {
   canUndo,
   clearBoard,
   GameState,
+  isLocked,
+  lockX,
   newGame,
   PaintMode,
   paintCell,
+  placeLockedStar,
   placeStar,
   redo,
   strokeModeFor,
@@ -17,6 +20,7 @@ import {
   undo,
 } from '@/core/game';
 import { analyze, Analysis } from '@/core/rules';
+import { SolveBonus, sparksLeft } from '@/core/scoring';
 import { EMPTY_STATS, LevelResult, PlayStats, withStarPlaced, withUndo } from '@/core/stats';
 import { haptics } from '@/services/haptics';
 import { deleteGame, recordSolve, SavedGame, saveGame } from '@/services/storage';
@@ -32,6 +36,22 @@ export interface SolveResult {
   timeMs: number;
   bestMs: number;
   newBest: boolean;
+  /** Points earned, when the level was played as a challenge. */
+  bonus?: SolveBonus;
+}
+
+/**
+ * Checked play with lives, for story mode's current level. Stars are locked in once placed (they
+ * can't be removed); a wrong star is refused, costs a spark, and leaves a locked X. Running out
+ * of sparks loses the level. Only restarting clears the locks, and that costs the streak.
+ */
+export interface Challenge {
+  sparks: number;
+  /** Scores the solve; called once, before the solve is recorded. */
+  onSolve(sparksLeft: number): Promise<SolveBonus>;
+  onLose(): void;
+  /** The player restarted mid-round, giving up the attempt (same penalty as a loss). */
+  onRestart(): void;
 }
 
 const SAVE_DELAY_MS = 400;
@@ -43,19 +63,47 @@ export interface GameOptions {
   level: number;
   saved: SavedGame | null;
   autoX: boolean;
+  challenge?: Challenge;
 }
 
-export function useGame({ puzzle, track, level, saved, autoX }: GameOptions) {
-  const restorable = saved !== null && saved.regions.join() === puzzle.regions.join();
+function isSolutionCell(puzzle: SolvedPuzzle, cell: number): boolean {
+  return puzzle.solution[Math.floor(cell / puzzle.size)] === cell % puzzle.size;
+}
+
+/**
+ * Whether a save can be resumed. In a challenge, a save from before challenges existed may hold
+ * wrong stars or have no sparks left; that attempt starts over instead.
+ */
+function canRestore(puzzle: SolvedPuzzle, saved: SavedGame | null, challenge?: Challenge): saved is SavedGame {
+  if (!saved || saved.regions.join() !== puzzle.regions.join()) return false;
+  if (!challenge) return true;
+  const wrongStarOnBoard = saved.marks.some((m, i) => m === Mark.Star && !isSolutionCell(puzzle, i));
+  return !wrongStarOnBoard && sparksLeft(saved.stats.wrongStars, challenge.sparks) > 0;
+}
+
+export function useGame({ puzzle, track, level, saved, autoX, challenge }: GameOptions) {
+  const restorable = canRestore(puzzle, saved, challenge);
   const [snap, setSnap] = useState<Snapshot>(() => {
-    const game = newGame(puzzle, restorable ? (saved.marks as Mark[]) : undefined);
+    const game = newGame(
+      puzzle,
+      restorable ? (saved.marks as Mark[]) : undefined,
+      restorable && saved.locked ? (saved.locked as Mark[]) : undefined,
+    );
     return { game, analysis: analyze(puzzle, game.marks), stats: restorable ? saved.stats : EMPTY_STATS };
   });
   const snapRef = useRef(snap);
   const [result, setResult] = useState<SolveResult | null>(null);
+  const [lost, setLost] = useState(false);
+  const lostRef = useRef(false);
+  /** A rejected star to flash on the board; `key` restarts the animation for repeat mistakes. */
+  const [flash, setFlash] = useState<{ cell: number; key: number } | null>(null);
   const opts = useMemo(() => ({ autoX }), [autoX]);
+  const challengeRef = useRef(challenge);
+  useEffect(() => {
+    challengeRef.current = challenge;
+  });
 
-  // --- Timer: runs while the screen is focused, the app is in the foreground, and unsolved. ---
+  // --- Timer: runs while the screen is focused, the app is in the foreground, and in play. ---
   const timer = useRef({
     accumulated: restorable ? saved.elapsedMs : 0,
     since: null as number | null,
@@ -63,6 +111,12 @@ export function useGame({ puzzle, track, level, saved, autoX }: GameOptions) {
   const elapsed = useCallback(() => {
     const t = timer.current;
     return t.accumulated + (t.since === null ? 0 : Date.now() - t.since);
+  }, []);
+  const stopTimer = useCallback(() => {
+    const t = timer.current;
+    if (t.since !== null) t.accumulated += Date.now() - t.since;
+    t.since = null;
+    return t.accumulated;
   }, []);
   // What the clock shows; refreshed once a second from the timer above.
   const [elapsedMs, setElapsedMs] = useState(() => (restorable ? saved.elapsedMs : 0));
@@ -72,25 +126,24 @@ export function useGame({ puzzle, track, level, saved, autoX }: GameOptions) {
   const persist = useCallback(() => {
     if (saveTimer.current) clearTimeout(saveTimer.current);
     saveTimer.current = null;
-    if (snapRef.current.analysis.solved) return;
+    if (snapRef.current.analysis.solved || lostRef.current) return;
     saveGame(track, level, {
       regions: [...puzzle.regions],
       marks: [...snapRef.current.game.marks],
+      locked: [...snapRef.current.game.locked],
       elapsedMs: elapsed(),
       stats: snapRef.current.stats,
     });
   }, [puzzle, track, level, elapsed]);
 
   const pause = useCallback(() => {
-    const t = timer.current;
-    if (t.since !== null) {
-      t.accumulated += Date.now() - t.since;
-      t.since = null;
-    }
+    stopTimer();
     persist();
-  }, [persist]);
+  }, [stopTimer, persist]);
   const resume = useCallback(() => {
-    if (timer.current.since === null && !snapRef.current.analysis.solved) timer.current.since = Date.now();
+    if (timer.current.since === null && !snapRef.current.analysis.solved && !lostRef.current) {
+      timer.current.since = Date.now();
+    }
   }, []);
 
   useFocusEffect(
@@ -107,40 +160,76 @@ export function useGame({ puzzle, track, level, saved, autoX }: GameOptions) {
   );
 
   // --- Moves ---
+  const commitSnapshot = useCallback((next: Snapshot) => {
+    snapRef.current = next;
+    setSnap(next);
+  }, []);
+
+  const finishSolved = useCallback(
+    async (stats: PlayStats) => {
+      haptics.success();
+      const timeMs = stopTimer();
+      if (saveTimer.current) clearTimeout(saveTimer.current);
+      deleteGame(track, level);
+      const c = challengeRef.current;
+      const bonus = c ? await c.onSolve(sparksLeft(stats.wrongStars, c.sparks)) : undefined;
+      const solve: LevelResult = { timeMs, stats, completedAt: Date.now(), ...(bonus ? { score: bonus.earned } : {}) };
+      const progress = await recordSolve(track, level, solve);
+      const best = progress[track]?.[level]?.best ?? solve;
+      setResult({ timeMs, bestMs: best.timeMs, newBest: best.completedAt === solve.completedAt, bonus });
+    },
+    [track, level, stopTimer],
+  );
+
   /** Applies a move; `count` updates the play stats, only if the move changed the board. */
   const apply = useCallback(
     (move: (g: GameState) => GameState, count?: (stats: PlayStats) => PlayStats) => {
       const prev = snapRef.current;
-      if (prev.analysis.solved) return;
+      if (prev.analysis.solved || lostRef.current) return;
       const game = move(prev.game);
       if (game === prev.game) return;
       const analysis = analyze(puzzle, game.marks);
       const next = { game, analysis, stats: count ? count(prev.stats) : prev.stats };
-      snapRef.current = next;
-      setSnap(next);
+      commitSnapshot(next);
 
       if (analysis.solved) {
-        haptics.success();
-        const t = timer.current;
-        if (t.since !== null) t.accumulated += Date.now() - t.since;
-        t.since = null;
-        const solve: LevelResult = { timeMs: t.accumulated, stats: next.stats, completedAt: Date.now() };
-        if (saveTimer.current) clearTimeout(saveTimer.current);
-        deleteGame(track, level);
-        recordSolve(track, level, solve).then((progress) => {
-          const best = progress[track]?.[level]?.best ?? solve;
-          setResult({ timeMs: solve.timeMs, bestMs: best.timeMs, newBest: best.completedAt === solve.completedAt });
-        });
+        finishSolved(next.stats);
         return;
       }
-
       if (analysis.violationCount > prev.analysis.violationCount) haptics.conflict();
       else if (analysis.starCount > prev.analysis.starCount) haptics.star();
       else haptics.selection();
       if (saveTimer.current) clearTimeout(saveTimer.current);
       saveTimer.current = setTimeout(persist, SAVE_DELAY_MS);
     },
-    [puzzle, track, level, persist],
+    [puzzle, persist, finishSolved, commitSnapshot],
+  );
+
+  /**
+   * Challenge only: a star on a wrong cell is refused. The cell gets a locked X, a spark is lost,
+   * and the progress is saved at once so quitting can't undo the penalty. No sparks left: lost.
+   */
+  const rejectStar = useCallback(
+    (cell: number, c: Challenge) => {
+      const prev = snapRef.current;
+      if (prev.analysis.solved || lostRef.current) return;
+      const game = lockX(prev.game, cell);
+      const stats = withStarPlaced(prev.stats, false);
+      commitSnapshot({ game, analysis: game === prev.game ? prev.analysis : analyze(puzzle, game.marks), stats });
+      haptics.conflict();
+      setFlash({ cell, key: Date.now() });
+      if (sparksLeft(stats.wrongStars, c.sparks) > 0) {
+        persist();
+        return;
+      }
+      lostRef.current = true;
+      setLost(true);
+      stopTimer();
+      if (saveTimer.current) clearTimeout(saveTimer.current);
+      deleteGame(track, level);
+      c.onLose();
+    },
+    [puzzle, persist, stopTimer, track, level, commitSnapshot],
   );
 
   // Flush a pending save when leaving the screen.
@@ -163,11 +252,21 @@ export function useGame({ puzzle, track, level, saved, autoX }: GameOptions) {
     () => ({
       onTap: (cell) => apply((g) => tapCell(g, cell)),
       // The only way a star gets placed, so this is where right and wrong stars are counted.
-      onLongPress: (cell) =>
+      onLongPress: (cell) => {
+        const correct = isSolutionCell(puzzle, cell);
+        const c = challengeRef.current;
+        if (c) {
+          // Locked cells (placed stars, refused spots) are settled: holding them does nothing.
+          if (isLocked(snapRef.current.game, cell)) return;
+          if (!correct) rejectStar(cell, c);
+          else apply((g) => placeLockedStar(g, cell, opts), (stats) => withStarPlaced(stats, true));
+          return;
+        }
         apply(
           (g) => placeStar(g, cell, opts),
-          (stats) => withStarPlaced(stats, puzzle.solution[Math.floor(cell / puzzle.size)] === cell % puzzle.size),
-        ),
+          (stats) => withStarPlaced(stats, correct),
+        );
+      },
       onStrokeStart: (cell) => {
         stroke.current = { mode: strokeModeFor(snapRef.current.game.marks, cell), changed: false };
         paint(cell);
@@ -177,24 +276,41 @@ export function useGame({ puzzle, track, level, saved, autoX }: GameOptions) {
         stroke.current.changed = false;
       },
     }),
-    [apply, paint, opts, puzzle],
+    [apply, paint, opts, puzzle, rejectStar],
   );
 
+  /** Starts the level over: after a solve (replay) or a loss (retry). */
   const replay = useCallback(() => {
     const game = newGame(puzzle);
-    const next = { game, analysis: analyze(puzzle, game.marks), stats: EMPTY_STATS };
-    snapRef.current = next;
-    setSnap(next);
+    commitSnapshot({ game, analysis: analyze(puzzle, game.marks), stats: EMPTY_STATS });
     setResult(null);
+    lostRef.current = false;
+    setLost(false);
+    setFlash(null);
     timer.current = { accumulated: 0, since: Date.now() };
     setElapsedMs(0);
-  }, [puzzle]);
+  }, [puzzle, commitSnapshot]);
+
+  /** Challenge: give up this attempt and start over, which costs the streak (see Challenge). */
+  const restart = useCallback(() => {
+    const c = challengeRef.current;
+    if (c && !snapRef.current.analysis.solved && !lostRef.current) {
+      deleteGame(track, level);
+      c.onRestart();
+    }
+    replay();
+  }, [replay, track, level]);
 
   return {
     marks: snap.game.marks,
+    locked: snap.game.locked,
     analysis: snap.analysis,
     elapsedMs,
     result,
+    lost,
+    flash,
+    /** Sparks left, when playing a challenge. */
+    sparks: challenge ? sparksLeft(snap.stats.wrongStars, challenge.sparks) : undefined,
     handlers,
     canUndo: canUndo(snap.game),
     canRedo: canRedo(snap.game),
@@ -202,5 +318,6 @@ export function useGame({ puzzle, track, level, saved, autoX }: GameOptions) {
     redo: useCallback(() => apply(redo), [apply]),
     clear: useCallback(() => apply(clearBoard), [apply]),
     replay,
+    restart,
   };
 }

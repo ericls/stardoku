@@ -1,5 +1,6 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Difficulty, isDifficulty } from '@/core/difficulty';
+import { parseStoryScore, scoreLoss, scoreSolve, SolveBonus, StoryScore } from '@/core/scoring';
 import { LevelRecord, LevelResult, parseStats, PlayStats, withResult } from '@/core/stats';
 
 /**
@@ -11,6 +12,7 @@ import { LevelRecord, LevelResult, parseStats, PlayStats, withResult } from '@/c
 const KEY_SETTINGS = 'stardoku:v1:settings';
 // v2: per-level records (first/best result with play stats) instead of a bare best time.
 const KEY_PROGRESS = 'stardoku:v2:progress';
+const KEY_STORY_SCORE = 'stardoku:v2:story-score';
 const gameKey = (track: string, level: number) => `stardoku:v1:game:${track}:${level}`;
 
 /**
@@ -46,6 +48,8 @@ export interface SavedGame {
   /** The region map the marks belong to; a save for a different map is ignored. */
   regions: number[];
   marks: number[];
+  /** Locked cells (challenges), see GameState.locked. */
+  locked?: number[];
   elapsedMs: number;
   /** Play stats so far, so leaving and coming back doesn't reset them. */
   stats: PlayStats;
@@ -115,4 +119,22 @@ export function nextLevel(progress: Progress, track: string): number {
   let level = 1;
   while (solved[level] !== undefined) level++;
   return level;
+}
+
+export async function loadStoryScore(): Promise<StoryScore> {
+  return parseStoryScore(await readJson<unknown>(KEY_STORY_SCORE));
+}
+
+/** Scores a solve of the current story level and saves the new total and multiplier. */
+export async function applyStorySolve(sparks: number): Promise<SolveBonus> {
+  const { score, bonus } = scoreSolve(await loadStoryScore(), sparks);
+  await writeJson(KEY_STORY_SCORE, score);
+  return bonus;
+}
+
+/** Records a lost story level: the multiplier and streak reset. */
+export async function applyStoryLoss(): Promise<StoryScore> {
+  const score = scoreLoss(await loadStoryScore());
+  await writeJson(KEY_STORY_SCORE, score);
+  return score;
 }

@@ -1,5 +1,16 @@
 import { EMPTY_STATS, withResult } from '@/core/stats';
-import { loadGame, loadProgress, nextLevel, practiceTrack, recordSolve, saveGame, STORY_TRACK } from '../storage';
+import {
+  applyStoryLoss,
+  applyStorySolve,
+  loadGame,
+  loadProgress,
+  loadStoryScore,
+  nextLevel,
+  practiceTrack,
+  recordSolve,
+  saveGame,
+  STORY_TRACK,
+} from '../storage';
 
 describe('nextLevel', () => {
   it('returns the first unsolved level of a track', () => {
@@ -37,5 +48,16 @@ describe('recordSolve', () => {
     const g = await loadGame(STORY_TRACK, 3);
     expect(g?.stats.wrongStars).toBe(1);
     expect(g?.elapsedMs).toBe(1200);
+  });
+});
+
+describe('story score', () => {
+  it('accumulates solves with a growing multiplier and resets it on a loss', async () => {
+    expect((await loadStoryScore()).multiplier).toBe(1);
+    expect((await applyStorySolve(3)).earned).toBe(3);
+    expect((await applyStorySolve(2)).earned).toBe(4);
+    const lost = await applyStoryLoss();
+    expect(lost).toMatchObject({ total: 7, multiplier: 1, streak: 0, bestStreak: 2 });
+    expect(await loadStoryScore()).toEqual(lost);
   });
 });

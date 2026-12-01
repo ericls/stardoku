@@ -8,7 +8,15 @@ export interface Stack<T> {
 
 export interface GameState {
   readonly puzzle: Puzzle;
+  /** The board as shown: the player's marks with `locked` applied on top. */
   readonly marks: Marks;
+  /**
+   * Cells fixed for the rest of the round (Mark.Star or Mark.LockedX; Mark.Empty = not locked).
+   * Used in challenges, where stars can't be taken back and refused stars leave a permanent X.
+   * Locks live outside the undo history: undo, redo and clear never touch locked cells, and only
+   * a new game (restart) removes them.
+   */
+  readonly locked: Marks;
   readonly undoStack: Stack<Marks> | null;
   readonly redoStack: Stack<Marks> | null;
 }
@@ -21,16 +29,23 @@ export interface MoveOptions {
 /** What a drag does, decided by the first cell touched. */
 export type PaintMode = 'paint' | 'erase';
 
-export function newGame(puzzle: Puzzle, marks?: Marks): GameState {
-  const initial = marks && marks.length === puzzle.size * puzzle.size ? marks : emptyMarks(puzzle.size);
-  return { puzzle, marks: initial, undoStack: null, redoStack: null };
+export function newGame(puzzle: Puzzle, marks?: Marks, locked?: Marks): GameState {
+  const cells = puzzle.size * puzzle.size;
+  const initial = marks && marks.length === cells ? marks : emptyMarks(puzzle.size);
+  const locks = locked && locked.length === cells ? locked : emptyMarks(puzzle.size);
+  return { puzzle, marks: withLocks(initial, locks), locked: locks, undoStack: null, redoStack: null };
+}
+
+export function isLocked(state: GameState, i: number): boolean {
+  return state.locked[i] !== Mark.Empty;
 }
 
 /**
- * Records `next` as the new board. With `coalesce`, it replaces the current board without adding
- * an undo step: a whole drag stroke undoes as one move.
+ * Records `next` as the new board (locked cells always win). With `coalesce`, it replaces the
+ * current board without adding an undo step: a whole drag stroke undoes as one move.
  */
 function commit(state: GameState, next: Marks, coalesce = false): GameState {
+  next = withLocks(next, state.locked);
   if (sameMarks(state.marks, next)) return state;
   return {
     ...state,
@@ -45,6 +60,7 @@ function commit(state: GameState, next: Marks, coalesce = false): GameState {
  * A tap never places a star, so clearing an X can't put a star somewhere by accident.
  */
 export function tapCell(state: GameState, i: number): GameState {
+  if (isLocked(state, i)) return state;
   const m = state.marks[i];
   if (m === Mark.Empty) return commit(state, withMark(state.marks, i, Mark.X));
   if (isX(m)) return commit(state, withMark(state.marks, i, Mark.Empty));
@@ -57,8 +73,28 @@ export function tapCell(state: GameState, i: number): GameState {
  * at its call site.
  */
 export function placeStar(state: GameState, i: number, opts: MoveOptions): GameState {
-  if (state.marks[i] === Mark.Star) return state;
+  if (state.marks[i] === Mark.Star || isLocked(state, i)) return state;
   return commit(state, withStar(state.puzzle, state.marks, i, opts));
+}
+
+/**
+ * Challenge version of placeStar: the star is locked in for the rest of the round. Its auto-Xs
+ * are ordinary marks (they undo as usual); the star itself stays put.
+ */
+export function placeLockedStar(state: GameState, i: number, opts: MoveOptions): GameState {
+  if (isLocked(state, i)) return state;
+  const locked = withMark(state.locked, i, Mark.Star);
+  return commit({ ...state, locked }, withStar(state.puzzle, state.marks, i, opts));
+}
+
+/**
+ * Locks an X on a cell where a star was refused, for the rest of the round. Not an undo step:
+ * undo can't take it back.
+ */
+export function lockX(state: GameState, i: number): GameState {
+  if (isLocked(state, i)) return state;
+  const locked = withMark(state.locked, i, Mark.LockedX);
+  return { ...state, locked, marks: withLocks(state.marks, locked) };
 }
 
 /**
@@ -74,12 +110,14 @@ export function strokeModeFor(marks: Marks, i: number): PaintMode {
  * after the first one that changed, so the stroke is one undo step.
  */
 export function paintCell(state: GameState, i: number, mode: PaintMode, coalesce: boolean): GameState {
+  if (isLocked(state, i)) return state;
   const m = state.marks[i];
   if (mode === 'paint' && m === Mark.Empty) return commit(state, withMark(state.marks, i, Mark.X), coalesce);
   if (mode === 'erase' && isX(m)) return commit(state, withMark(state.marks, i, Mark.Empty), coalesce);
   return state;
 }
 
+/** Removes every mark that isn't locked. */
 export function clearBoard(state: GameState): GameState {
   return commit(state, emptyMarks(state.puzzle.size));
 }
@@ -96,7 +134,7 @@ export function undo(state: GameState): GameState {
   if (!state.undoStack) return state;
   return {
     ...state,
-    marks: state.undoStack.top,
+    marks: withLocks(state.undoStack.top, state.locked),
     undoStack: state.undoStack.rest,
     redoStack: { top: state.marks, rest: state.redoStack },
   };
@@ -106,10 +144,23 @@ export function redo(state: GameState): GameState {
   if (!state.redoStack) return state;
   return {
     ...state,
-    marks: state.redoStack.top,
+    marks: withLocks(state.redoStack.top, state.locked),
     redoStack: state.redoStack.rest,
     undoStack: { top: state.marks, rest: state.undoStack },
   };
+}
+
+/** `marks` with every locked cell forced to its locked mark. */
+function withLocks(marks: Marks, locked: Marks): Marks {
+  if (!locked.some((m) => m !== Mark.Empty)) return marks;
+  let next: Mark[] | null = null;
+  locked.forEach((m, i) => {
+    if (m !== Mark.Empty && marks[i] !== m) {
+      next ??= marks.slice();
+      next[i] = m;
+    }
+  });
+  return next ?? marks;
 }
 
 function withMark(marks: Marks, i: number, m: Mark): Marks {

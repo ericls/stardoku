@@ -2,9 +2,11 @@ import { useFocusEffect, useRouter } from 'expo-router';
 import { ComponentRef, useCallback, useRef, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { loadProgress, nextLevel, Progress, STORY_TRACK } from '@/services/storage';
+import { MAX_MULTIPLIER, SPARKS_PER_LEVEL, StoryScore } from '@/core/scoring';
+import { loadProgress, loadStoryScore, nextLevel, Progress, STORY_TRACK } from '@/services/storage';
 import { isMilestone, STORY_LEVEL_COUNT } from '@/story/levels';
 import { Button } from '@/ui/Button';
+import { SPARK } from '@/ui/Challenge';
 import { Theme, useTheme } from '@/ui/theme';
 
 const COLUMNS = 5;
@@ -22,16 +24,20 @@ export default function StoryScreen() {
   // Width available to the level grid, measured (the window width can include a scrollbar).
   const [gridWidth, setGridWidth] = useState(0);
   const [progress, setProgress] = useState<Progress | null>(null);
+  const [score, setScore] = useState<StoryScore | null>(null);
   const scroll = useRef<ComponentRef<typeof ScrollView>>(null);
   const scrolled = useRef(false);
 
   useFocusEffect(
     useCallback(() => {
-      loadProgress().then(setProgress);
+      Promise.all([loadProgress(), loadStoryScore()]).then(([p, s]) => {
+        setProgress(p);
+        setScore(s);
+      });
     }, []),
   );
 
-  if (!progress) return <View style={{ flex: 1, backgroundColor: theme.background }} />;
+  if (!progress || !score) return <View style={{ flex: 1, backgroundColor: theme.background }} />;
 
   const next = Math.min(nextLevel(progress, STORY_TRACK), STORY_LEVEL_COUNT + 1);
   const finished = next > STORY_LEVEL_COUNT;
@@ -59,6 +65,21 @@ export default function StoryScreen() {
             ? `All ${STORY_LEVEL_COUNT} levels solved. Replay any of them below.`
             : `${next - 1} of ${STORY_LEVEL_COUNT} solved`}
         </Text>
+        <View style={styles.scoreRow} accessible accessibilityLabel={`Score ${score.total}. Streak bonus times ${score.multiplier}.`}>
+          <Text style={[styles.score, { color: theme.text }]}>Score {score.total}</Text>
+          {!finished && (
+            <View style={[styles.multiplier, { borderColor: theme.accent }]}>
+              <Text style={[styles.multiplierText, { color: theme.accent }]}>×{score.multiplier}</Text>
+            </View>
+          )}
+        </View>
+        {!finished && (
+          <Text style={[styles.rules, { color: theme.textMuted }]}>
+            You have {SPARKS_PER_LEVEL} <Text style={{ color: theme.star }}>{SPARK}</Text> per level; a wrong star
+            costs one. Each solve scores <Text style={{ color: theme.star }}>{SPARK}</Text> left × your streak bonus, which grows to ×{MAX_MULTIPLIER} and resets
+            if you run out.
+          </Text>
+        )}
         {!finished && (
           <View style={styles.continueButton}>
             <Button label={next === 1 ? 'Start' : 'Continue'} theme={theme} primary onPress={() => open(next)} />
@@ -150,6 +171,11 @@ const styles = StyleSheet.create({
   },
   continueTitle: { fontSize: 22, fontWeight: '700' },
   continueDetail: { fontSize: 15 },
+  scoreRow: { flexDirection: 'row', alignItems: 'center', gap: 10, marginTop: 8 },
+  score: { fontSize: 18, fontWeight: '700', fontVariant: ['tabular-nums'] },
+  multiplier: { borderWidth: 1.5, borderRadius: 10, paddingHorizontal: 7, paddingVertical: 1 },
+  multiplierText: { fontSize: 14, fontWeight: '700', fontVariant: ['tabular-nums'] },
+  rules: { fontSize: 13, lineHeight: 18, marginTop: 6 },
   continueButton: { flexDirection: 'row', marginTop: 12 },
   grid: { flexDirection: 'row', flexWrap: 'wrap', gap: GAP },
   tile: { alignItems: 'center', justifyContent: 'center' },

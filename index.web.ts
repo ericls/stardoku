@@ -2,6 +2,30 @@
 import '@expo/metro-runtime';
 import { LoadSkiaWeb } from '@shopify/react-native-skia/lib/module/web';
 
+// Make the page behave like a game rather than a document on touch screens:
+// - no text selection, and no iOS callout (copy / look up) when a finger is held down, which
+//   would otherwise fire on the board's hold-to-place-a-star gesture;
+// - no grey tap flash;
+// - on the board, no scrolling or zooming, so drags paint and double taps don't zoom;
+// - no long-press context menu on the board (Android Chrome).
+// (The board id matches BOARD_ID in src/ui/Board.tsx; importing it here would load the router
+// before Skia is ready.)
+const css = document.createElement('style');
+css.textContent = `
+  html, body, #root {
+    -webkit-user-select: none;
+    user-select: none;
+    -webkit-touch-callout: none;
+    -webkit-tap-highlight-color: transparent;
+  }
+  input, textarea, [contenteditable] { -webkit-user-select: text; user-select: text; }
+  #stardoku-board, #stardoku-board * { touch-action: none; }
+`;
+document.head.appendChild(css);
+document.addEventListener('contextmenu', (e) => {
+  if (e.target instanceof Element && e.target.closest('#stardoku-board')) e.preventDefault();
+});
+
 // On web, Skia draws with CanvasKit (WebAssembly). Skia binds to it as soon as its module is
 // evaluated, and the router evaluates every route up front, so CanvasKit must finish loading
 // before the router starts. `pnpm install` copies canvaskit.wasm into public/ (postinstall).

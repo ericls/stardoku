@@ -23,6 +23,8 @@ export interface Pattern {
 export interface MarkPaths {
   xs: SkPath;
   autoXs: SkPath;
+  /** Xs locked where a star was refused (challenges); drawn in the conflict color. */
+  lockedXs: SkPath;
   stars: SkPath;
   conflictStars: SkPath;
   conflictCells: SkPath;
@@ -161,6 +163,7 @@ export function buildMarkPaths(puzzle: Puzzle, marks: Marks, analysis: Analysis,
   const { size } = puzzle;
   const xs = builder();
   const autoXs = builder();
+  const lockedXs = builder();
   const stars = builder();
   const conflictStars = builder();
   const conflictCells = builder();
@@ -183,7 +186,7 @@ export function buildMarkPaths(puzzle: Puzzle, marks: Marks, analysis: Analysis,
       }
     }
     if (isX(m)) {
-      const target = m === Mark.AutoX ? autoXs : xs;
+      const target = m === Mark.AutoX ? autoXs : m === Mark.LockedX ? lockedXs : xs;
       const cx = x + cell / 2;
       const cy = y + cell / 2;
       target
@@ -199,6 +202,7 @@ export function buildMarkPaths(puzzle: Puzzle, marks: Marks, analysis: Analysis,
   return {
     xs: xs.build(),
     autoXs: autoXs.build(),
+    lockedXs: lockedXs.build(),
     stars: stars.build(),
     conflictStars: conflictStars.build(),
     conflictCells: conflictCells.build(),

@@ -3,6 +3,8 @@ import {
   canRedo,
   canUndo,
   clearBoard,
+  lockX,
+  placeLockedStar,
   GameState,
   newGame,
   paintCell,
@@ -191,5 +193,45 @@ describe('newGame', () => {
     const saved = newGame(FIVE).marks.map((_, i) => (i === 3 ? Mark.Star : Mark.Empty));
     expect(newGame(FIVE, saved).marks[3]).toBe(Mark.Star);
     expect(newGame(FIVE, [Mark.Star]).marks.every((m) => m === Mark.Empty)).toBe(true);
+  });
+});
+
+describe('locked cells (challenges)', () => {
+  it('keeps a refused star as a locked X that no move, clear or undo can change', () => {
+    let g = tapCell(newGame(FIVE), 3); // an ordinary X to undo later
+    g = lockX(g, 6);
+    expect(g.marks[6]).toBe(Mark.LockedX);
+    expect(tapCell(g, 6)).toBe(g);
+    expect(paintCell(g, 6, 'erase', false)).toBe(g);
+    expect(placeStar(g, 6, off)).toBe(g);
+    expect(clearBoard(g).marks[6]).toBe(Mark.LockedX);
+    const undone = undo(g);
+    expect(undone.marks[3]).toBe(Mark.Empty); // the ordinary X is undone…
+    expect(undone.marks[6]).toBe(Mark.LockedX); // …the locked one stays
+    expect(redo(undone).marks[6]).toBe(Mark.LockedX);
+  });
+
+  it('keeps a locked star through tap, clear and undo, while its auto-Xs undo as usual', () => {
+    let g = placeLockedStar(newGame(FIVE), 0, on);
+    expect(g.marks[0]).toBe(Mark.Star);
+    expect(g.marks[1]).toBe(Mark.AutoX);
+    expect(tapCell(g, 0)).toBe(g);
+    expect(clearBoard(g).marks[0]).toBe(Mark.Star);
+    g = undo(g);
+    expect(g.marks[0]).toBe(Mark.Star);
+    expect(g.marks[1]).toBe(Mark.Empty);
+  });
+
+  it('treats a locked X as an X for the rules and for drags', () => {
+    const g = lockX(newGame(FIVE), 6);
+    expect(strokeModeFor(g.marks, 6)).toBe('erase');
+  });
+
+  it('restores locks from a save, and a new game clears them', () => {
+    const locked = newGame(FIVE).marks.map((_, i) => (i === 6 ? Mark.LockedX : Mark.Empty));
+    const g = newGame(FIVE, undefined, locked);
+    expect(g.marks[6]).toBe(Mark.LockedX);
+    expect(tapCell(g, 6)).toBe(g);
+    expect(newGame(FIVE).marks[6]).toBe(Mark.Empty);
   });
 });

@@ -1,14 +1,29 @@
 import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
-import { loadGame, loadProgress, nextLevel, SavedGame, STORY_TRACK } from '@/services/storage';
+import { SPARKS_PER_LEVEL } from '@/core/scoring';
+import {
+  applyStoryLoss,
+  applyStorySolve,
+  loadGame,
+  loadProgress,
+  loadStoryScore,
+  nextLevel,
+  SavedGame,
+  STORY_TRACK,
+} from '@/services/storage';
 import { Button } from '@/ui/Button';
 import { Game } from '@/ui/Game';
+import { HomeButton } from '@/ui/HomeButton';
+import { Challenge } from '@/ui/useGame';
 import { SettingsButton } from '@/ui/SettingsButton';
 import { Theme, useTheme } from '@/ui/theme';
 import { STORY_LEVEL_COUNT, storyLevel } from '@/story/levels';
 
-/** A story level: /story/12. Levels unlock in order. */
+/**
+ * A story level: /story/12. Levels unlock in order. The current level (the first unsolved one) is
+ * played with sparks and scored; replays of solved levels are relaxed and don't score.
+ */
 export default function StoryLevelScreen() {
   const params = useLocalSearchParams<{ level: string }>();
   const router = useRouter();
@@ -16,23 +31,71 @@ export default function StoryLevelScreen() {
   const level = Number.parseInt(Array.isArray(params.level) ? params.level[0] : (params.level ?? ''), 10);
   const puzzle = storyLevel(level);
   const [state, setState] = useState<
-    { level: number; status: 'loading' } | { level: number; status: 'locked' } | { level: number; status: 'ready'; saved: SavedGame | null }
+    | { level: number; status: 'loading' }
+    | { level: number; status: 'locked' }
+    | { level: number; status: 'ready'; saved: SavedGame | null; current: boolean; multiplier: number; total: number }
   >({ level, status: 'loading' });
 
   useEffect(() => {
     let alive = true;
-    Promise.all([loadProgress(), loadGame(STORY_TRACK, level)]).then(([progress, saved]) => {
+    Promise.all([loadProgress(), loadGame(STORY_TRACK, level), loadStoryScore()]).then(([progress, saved, score]) => {
       if (!alive) return;
-      const unlocked = level <= nextLevel(progress, STORY_TRACK);
-      setState(unlocked ? { level, status: 'ready', saved } : { level, status: 'locked' });
+      const next = nextLevel(progress, STORY_TRACK);
+      setState(
+        level <= next
+          ? { level, status: 'ready', saved, current: level === next, multiplier: score.multiplier, total: score.total }
+          : { level, status: 'locked' },
+      );
     });
     return () => {
       alive = false;
     };
   }, [level]);
 
+  const current = state.status === 'ready' && state.current;
+  const multiplier = state.status === 'ready' ? state.multiplier : 1;
+  const challenge = useMemo<(Challenge & { multiplier: number }) | undefined>(
+    () =>
+      current
+        ? {
+            sparks: SPARKS_PER_LEVEL,
+            multiplier,
+            onSolve: async (sparksLeft) => {
+              const bonus = await applyStorySolve(sparksLeft);
+              // Solved: from now on (e.g. Replay) this level is a relaxed replay that doesn't score.
+              setState((s) =>
+                s.status === 'ready' ? { ...s, current: false, multiplier: bonus.nextMultiplier, total: bonus.total } : s,
+              );
+              return bonus;
+            },
+            onLose: () => {
+              applyStoryLoss();
+              setState((s) => (s.status === 'ready' ? { ...s, multiplier: 1 } : s));
+            },
+            // Restarting gives up the attempt: same as a loss.
+            onRestart: () => {
+              applyStoryLoss();
+              setState((s) => (s.status === 'ready' ? { ...s, multiplier: 1 } : s));
+            },
+          }
+        : undefined,
+    [current, multiplier],
+  );
+
   const title = puzzle ? `Level ${level}` : 'Story';
-  const header = <Stack.Screen options={{ title, headerRight: () => <SettingsButton theme={theme} /> }} />;
+  const header = (
+    <Stack.Screen
+      options={{
+        title,
+        headerRight: () => (
+          <View style={styles.headerButtons}>
+            <HomeButton theme={theme} />
+            <SettingsButton theme={theme} />
+          </View>
+        ),
+      }}
+    />
+  );
 
   if (!puzzle) {
     return (
@@ -72,6 +135,9 @@ export default function StoryLevelScreen() {
         saved={state.saved}
         theme={theme}
         nextLabel={last ? 'Finish' : 'Next level'}
+        challenge={challenge}
+        scoreTotal={state.total}
+        onExit={() => router.replace('/story')}
         onNext={() => (last ? router.replace('/story') : router.setParams({ level: String(level + 1) }))}
       />
     </>
@@ -90,6 +156,7 @@ function Message({ theme, text, onBack }: { theme: Theme; text: string; onBack()
 }
 
 const styles = StyleSheet.create({
+  headerButtons: { flexDirection: 'row', alignItems: 'center', gap: 16 },
   center: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 32, gap: 20 },
   message: { fontSize: 17, textAlign: 'center' },
   button: { flexDirection: 'row', minWidth: 200 },

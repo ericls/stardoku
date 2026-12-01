@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useState } from 'react';
 import { AccessibilityInfo, Animated, Easing, Pressable, StyleSheet, Text, View } from 'react-native';
 import { createRng } from '@/core/rng';
+import { SolveBonus } from '@/core/scoring';
+import { SPARK } from './Challenge';
 import { formatTime } from './format';
 import { REGION_COLORS, Theme } from './theme';
 
@@ -12,12 +14,14 @@ interface Props {
   onNext(): void;
   onReplay(): void;
   nextLabel?: string;
+  /** Points earned (story mode's current level). */
+  bonus?: SolveBonus;
 }
 
 const PIECES = 36;
 
 /** A burst of stars plus a results card. The burst is skipped when the OS asks for reduced motion. */
-export function Celebration({ timeMs, bestMs, newBest, theme, onNext, onReplay, nextLabel = 'Next level' }: Props) {
+export function Celebration({ timeMs, bestMs, newBest, theme, onNext, onReplay, nextLabel = 'Next level', bonus }: Props) {
   const [burst] = useState(() => new Animated.Value(0));
   const [card] = useState(() => new Animated.Value(0));
   const [reduceMotion, setReduceMotion] = useState(false);
@@ -114,6 +118,20 @@ export function Celebration({ timeMs, bestMs, newBest, theme, onNext, onReplay, 
           <Text style={[styles.best, { color: theme.textMuted }]}>
             {newBest ? 'New best time' : `Best ${formatTime(bestMs)}`}
           </Text>
+          {bonus && (
+            <View
+              style={[styles.bonus, { borderColor: theme.border }]}
+              accessible
+              accessibilityLabel={`${bonus.sparks} sparks times ${bonus.multiplier}: plus ${bonus.earned} points. Score ${bonus.total}. Next level times ${bonus.nextMultiplier}.`}
+            >
+              <Text style={[styles.earned, { color: theme.text }]}>
+                <Text style={{ color: theme.star }}>{SPARK}</Text> {bonus.sparks} × {bonus.multiplier} = +{bonus.earned}
+              </Text>
+              <Text style={[styles.best, { color: theme.textMuted }]}>
+                Score {bonus.total} · next level ×{bonus.nextMultiplier}
+              </Text>
+            </View>
+          )}
           <View style={styles.row}>
             <Pressable
               accessibilityRole="button"
@@ -158,6 +176,8 @@ const styles = StyleSheet.create({
   time: { fontSize: 44, fontWeight: '700', fontVariant: ['tabular-nums'], marginTop: 4 },
   best: { fontSize: 15, marginTop: 2 },
   row: { flexDirection: 'row', gap: 12, marginTop: 20 },
+  bonus: { alignItems: 'center', marginTop: 12, paddingTop: 12, borderTopWidth: StyleSheet.hairlineWidth, alignSelf: 'stretch' },
+  earned: { fontSize: 20, fontWeight: '700', fontVariant: ['tabular-nums'] },
   button: {
     minHeight: 44,
     minWidth: 110,

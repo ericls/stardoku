@@ -69,6 +69,7 @@ function HowToPlay({ theme }: { theme: Theme }) {
     'Hold a cell to place a star: watch it grow under your finger, and lift early to back out.',
     'Drag across cells to mark ✕s. Start the drag on a ✕ to erase instead.',
     'Rule breaks turn red right away; nothing is ever blocked. Undo is always one tap away.',
+    'Story mode: your newest level gives you 3 sparks ✦. Stars you place there are final. A wrong star is refused, costs a spark and leaves a red ✕; lose all three sparks and you retry the level. Solving scores sparks left × your streak bonus, which grows by one each solve (up to ×5). Running out or restarting resets it to ×1. Replaying solved levels is just for fun.',
   ];
   return (
     <View style={styles.how}>

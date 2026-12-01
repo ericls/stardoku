@@ -39,6 +39,8 @@ export interface LevelResult {
   stats: PlayStats;
   /** When it was solved (ms since epoch). */
   completedAt: number;
+  /** Points earned (story mode's current level only; see scoring.ts). */
+  score?: number;
 }
 
 /**

@@ -21,6 +21,11 @@ export const Mark = {
   /** X placed automatically by the auto-X setting. Behaves like X for the player. */
   AutoX: 2,
   Star: 3,
+  /**
+   * An X that can't be changed for the rest of the round: where a star was refused in a
+   * challenge (story mode's current level). Behaves like X otherwise.
+   */
+  LockedX: 4,
 } as const;
 // eslint-disable-next-line @typescript-eslint/no-redeclare -- value + type pair, used like an enum
 export type Mark = (typeof Mark)[keyof typeof Mark];
@@ -36,7 +41,7 @@ export function colOf(size: number, i: number): number {
 }
 
 export function isX(m: Mark): boolean {
-  return m === Mark.X || m === Mark.AutoX;
+  return m === Mark.X || m === Mark.AutoX || m === Mark.LockedX;
 }
 
 export function emptyMarks(size: number): Mark[] {
