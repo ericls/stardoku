@@ -59,7 +59,7 @@ export function Game({ puzzle, storage, saved, theme, onNext, nextLabel, challen
   const solved = game.analysis.solved;
   const over = solved || game.lost;
   const reduceMotion = useReduceMotion();
-  // On a win the stars fly off the board (unless the OS asks for reduced motion).
+  // On a win the stars fly off the board (unless motion is reduced).
   const flying = solved && reduceMotion === false;
   const flight = useMemo(() => {
     if (!flying || !layout) return null;

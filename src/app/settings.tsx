@@ -1,14 +1,19 @@
 import { Stack, useRouter } from 'expo-router';
+import { useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Switch, Text, View } from 'react-native';
 import {
   Appearance,
   APPEARANCES,
   CELL_GAPS,
   CellGap,
+  eraseProgress,
+  Motion,
+  MOTIONS,
   REGION_BORDERS,
   RegionBorders,
   Settings,
 } from '@/services/storage';
+import { Button } from '@/ui/Button';
 import { useSettings } from '@/ui/settings';
 import { Theme, useTheme } from '@/ui/theme';
 
@@ -29,6 +34,7 @@ const ROWS: { key: ToggleKey; title: string; detail: string }[] = [
 ];
 
 const APPEARANCE_LABELS: Record<Appearance, string> = { system: 'System', light: 'Light', dark: 'Dark' };
+const MOTION_LABELS: Record<Motion, string> = { system: 'System', reduced: 'Reduced', normal: 'Normal' };
 const BORDER_LABELS: Record<RegionBorders, string> = { bold: 'Bold', light: 'Light', hidden: 'Hidden' };
 const GAP_LABELS: Record<CellGap, string> = { none: 'None', small: 'Small' };
 
@@ -79,6 +85,16 @@ export default function SettingsScreen() {
           theme={theme}
         />
         <ChoiceRow
+          title="Motion"
+          detail="Reduced motion fades animations in place instead of moving them, or match your device."
+          options={MOTIONS}
+          labels={MOTION_LABELS}
+          value={settings.motion}
+          onChange={(motion) => update({ motion })}
+          theme={theme}
+          divider
+        />
+        <ChoiceRow
           title="Cell spacing"
           detail="Draw cells edge to edge, or as tiles with a small gap between them."
           options={CELL_GAPS}
@@ -104,6 +120,7 @@ export default function SettingsScreen() {
           divider
         />
       </View>
+      <EraseProgress theme={theme} />
       <HowToPlay theme={theme} />
     </ScrollView>
   );
@@ -157,6 +174,38 @@ function ChoiceRow<T extends string>(props: {
   );
 }
 
+/** Erases all progress (settings stay), after asking right in the row, then starts over at home. */
+function EraseProgress({ theme }: { theme: Theme }) {
+  const router = useRouter();
+  const [confirming, setConfirming] = useState(false);
+  const erase = async () => {
+    await eraseProgress();
+    // Unmount every open screen (a game underneath this modal holds the old progress) and go home.
+    if (router.canDismiss()) router.dismissAll();
+    router.replace('/');
+  };
+  return (
+    <View style={[styles.group, styles.choiceRow, { backgroundColor: theme.surface, borderColor: theme.border }]}>
+      <Text style={[styles.title, { color: theme.text }]}>Erase progress</Text>
+      <Text style={[styles.detail, { color: theme.textMuted }]}>
+        {confirming
+          ? 'All your solved levels, times, scores, saved games and practice records will be gone for good. You can’t undo this.'
+          : 'Start over from level 1. Your settings are kept.'}
+      </Text>
+      <View style={styles.buttons}>
+        {confirming ? (
+          <>
+            <Button label="Cancel" theme={theme} onPress={() => setConfirming(false)} />
+            <Button label="Erase" theme={theme} danger onPress={erase} />
+          </>
+        ) : (
+          <Button label="Erase progress…" theme={theme} onPress={() => setConfirming(true)} />
+        )}
+      </View>
+    </View>
+  );
+}
+
 function HowToPlay({ theme }: { theme: Theme }) {
   const lines = [
     'Place one star in every row, every column and every color region.',
@@ -187,6 +236,7 @@ const styles = StyleSheet.create({
   row: { flexDirection: 'row', alignItems: 'center', padding: 16, gap: 12, minHeight: 64 },
   text: { flex: 1 },
   choiceRow: { padding: 16 },
+  buttons: { flexDirection: 'row', gap: 12, marginTop: 12 },
   segments: { flexDirection: 'row', marginTop: 12, borderRadius: 10, borderWidth: 1, padding: 2, gap: 2 },
   segment: { flex: 1, minHeight: 44, borderRadius: 8, alignItems: 'center', justifyContent: 'center' },
   segmentText: { fontSize: 15, fontWeight: '600' },

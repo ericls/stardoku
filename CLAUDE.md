@@ -63,6 +63,7 @@ The top priority is user experience: gestures, haptic feedback, and easy, intuit
 - Use one touch handler over the whole board (the RN responder system on the board `View`), and work out the cell from the pointer position. This is required for drag-to-paint. The state machine lives in `BoardGesture` (`src/ui/gesture.ts`).
 - Haptics: `expo-haptics`. On Android use `performAndroidHapticsAsync`, choosing types by API level (newer types throw on older Android).
 - Persistence: `@react-native-async-storage/async-storage`, behind `src/services/storage.ts`.
+  - Settings has "Erase progress" (`eraseProgress`): it removes every `stardoku:` key except settings, then returns to home with a fresh stack. Open games save when they blur or unmount, so a `GameStorage` made before an erase stops writing.
 - Keep dependencies minimal and Expo Go–compatible. Don't add a game engine, Reanimated, or Gesture Handler unless a measured need appears. Install with `pnpm exec expo install`.
 
 ## Architecture
@@ -81,7 +82,7 @@ The top priority is user experience: gestures, haptic feedback, and easy, intuit
 - **Conflicts:** highlight conflicting stars and cells in red (plus hatching) right away, including rows/columns/regions that are fully crossed out. Never block a move.
 - **Win:** detect the solution automatically, then play a celebration animation and show the solve time.
 - **Animations:** the board enters with a wave of cells popping in, then its lines and marks fade in (`src/ui/intro.ts`; the canvas redraws per frame for under a second). A newly placed star swells and settles with a halo and sparkles (`StarLanding` in `Board.tsx`).
-- **Reduced motion:** when the OS asks for it, animations still play but nothing moves or scales: they fade in place instead. (The win flight is the exception: it's skipped, and the stars stay on the board.)
+- **Reduced motion:** the Motion setting is system (default, follows the OS), reduced or normal. With reduced motion, animations still play but nothing moves or scales: they fade in place instead. (The win flight is the exception: it's skipped, and the stars stay on the board.)
 
 ## Haptics map
 | Event | iOS | Android |

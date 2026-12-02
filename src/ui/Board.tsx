@@ -28,7 +28,7 @@ interface Props extends BoardHandlers {
   flash?: { cell: number; key: number } | null;
   /** Don't draw the stars (they're flying off in the win animation). */
   hideStars?: boolean;
-  /** The OS asks for reduced motion (`null` until known): animations fade instead of moving. */
+  /** Reduced motion (`null` until known; see useReduceMotion): animations fade instead of moving. */
   reduceMotion: boolean | null;
 }
 

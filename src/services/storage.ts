@@ -17,6 +17,7 @@ const KEY_STORY_SCORE = 'stardoku:v2:story-score';
 const KEY_PRACTICE_GAME = 'stardoku:v2:practice-game';
 const KEY_PRACTICE_STATS = 'stardoku:v2:practice-stats';
 const gameKey = (track: string, level: number) => `stardoku:v1:game:${track}:${level}`;
+const KEY_PREFIX = 'stardoku:';
 
 export interface Settings {
   haptics: boolean;
@@ -25,6 +26,8 @@ export interface Settings {
   patterns: boolean;
   /** Light or dark theme, or follow the system. */
   appearance: Appearance;
+  /** Reduced or normal motion, or follow the system's reduce-motion setting. */
+  motion: Motion;
   /** How region borders are drawn; with no cell gap, the lines between cells follow it too. */
   regionBorders: RegionBorders;
   /** Space between cells: none draws cells edge to edge with grid lines, small shows them as tiles. */
@@ -37,6 +40,9 @@ export interface Settings {
 export const APPEARANCES = ['system', 'light', 'dark'] as const;
 export type Appearance = (typeof APPEARANCES)[number];
 
+export const MOTIONS = ['system', 'reduced', 'normal'] as const;
+export type Motion = (typeof MOTIONS)[number];
+
 export const REGION_BORDERS = ['bold', 'light', 'hidden'] as const;
 export type RegionBorders = (typeof REGION_BORDERS)[number];
 
@@ -48,6 +54,7 @@ export const DEFAULT_SETTINGS: Settings = {
   autoX: false,
   patterns: false,
   appearance: 'system',
+  motion: 'system',
   regionBorders: 'bold',
   cellGap: 'none',
   practiceDifficulty: 'easy',
@@ -96,6 +103,7 @@ export async function loadSettings(): Promise<Settings> {
   if (!isDifficulty(settings.practiceDifficulty)) settings.practiceDifficulty = DEFAULT_SETTINGS.practiceDifficulty;
   if (!isBoardSize(settings.practiceSize)) settings.practiceSize = DEFAULT_SETTINGS.practiceSize;
   if (!APPEARANCES.includes(settings.appearance)) settings.appearance = DEFAULT_SETTINGS.appearance;
+  if (!MOTIONS.includes(settings.motion)) settings.motion = DEFAULT_SETTINGS.motion;
   if (!REGION_BORDERS.includes(settings.regionBorders)) settings.regionBorders = DEFAULT_SETTINGS.regionBorders;
   if (!CELL_GAPS.includes(settings.cellGap)) settings.cellGap = DEFAULT_SETTINGS.cellGap;
   return settings;
@@ -162,6 +170,29 @@ export async function applyStoryLoss(): Promise<StoryScore> {
   return score;
 }
 
+/**
+ * Bumped by eraseProgress. A GameStorage remembers the generation it was made in and stops writing
+ * once it's stale, so a game that was open during the erase can't save itself back (games save
+ * when they lose focus or unmount).
+ */
+let generation = 0;
+
+/**
+ * Erases all progress: solved levels and their times, the story score and streak, saved games and
+ * practice stats. Settings are kept. Removes every key of ours, including older versions' keys.
+ */
+export async function eraseProgress(): Promise<void> {
+  generation++;
+  try {
+    const keys = await AsyncStorage.getAllKeys();
+    await AsyncStorage.multiRemove(keys.filter((key) => key.startsWith(KEY_PREFIX) && key !== KEY_SETTINGS));
+  } catch {
+    // Storage unavailable: there's nothing we could erase anyway.
+  }
+}
+
+const erasedSince = (since: number) => () => generation !== since;
+
 function isBoardSize(value: unknown): value is number {
   return Number.isInteger(value) && (value as number) >= MIN_SIZE && (value as number) <= MAX_SIZE;
 }
@@ -178,10 +209,16 @@ export interface GameStorage {
 }
 
 export function storyStorage(level: number): GameStorage {
+  const erased = erasedSince(generation);
   return {
-    save: (game) => void saveGame(STORY_TRACK, level, game),
-    clear: () => void deleteGame(STORY_TRACK, level),
+    save: (game) => {
+      if (!erased()) void saveGame(STORY_TRACK, level, game);
+    },
+    clear: () => {
+      if (!erased()) void deleteGame(STORY_TRACK, level);
+    },
     recordSolve: async (result) => {
+      if (erased()) return { bestMs: result.timeMs, newBest: false };
       const progress = await recordSolve(STORY_TRACK, level, result);
       const best = progress[STORY_TRACK]?.[level]?.best ?? result;
       return { bestMs: best.timeMs, newBest: best.completedAt === result.completedAt };
@@ -251,10 +288,16 @@ export async function recordPracticeWin(
 export function practiceStorage(game: Pick<PracticeGame, 'difficulty' | 'size' | 'seed' | 'solution'>): GameStorage {
   // Only the puzzle's identity: `game` may be a whole saved game, whose marks are out of date.
   const { difficulty, size, seed, solution } = game;
+  const erased = erasedSince(generation);
   return {
-    save: (saved) => void savePracticeGame({ ...saved, difficulty, size, seed, solution }),
-    clear: () => void clearPracticeGame(),
+    save: (saved) => {
+      if (!erased()) void savePracticeGame({ ...saved, difficulty, size, seed, solution });
+    },
+    clear: () => {
+      if (!erased()) void clearPracticeGame();
+    },
     recordSolve: async (result) => {
+      if (erased()) return { bestMs: result.timeMs, newBest: false };
       const record = await recordPracticeWin(difficulty, size, result.timeMs);
       return { bestMs: record.bestMs, newBest: record.newBest };
     },

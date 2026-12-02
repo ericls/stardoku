@@ -7,13 +7,16 @@ interface Props {
   theme: Theme;
   disabled?: boolean;
   primary?: boolean;
+  /** Red, for an action that destroys something. */
+  danger?: boolean;
   /** Bigger, for a screen's main call to action. */
   large?: boolean;
   accessibilityHint?: string;
 }
 
 /** A text button with a 44pt minimum touch target. */
-export function Button({ label, onPress, theme, disabled, primary, large, accessibilityHint }: Props) {
+export function Button({ label, onPress, theme, disabled, primary, danger, large, accessibilityHint }: Props) {
+  const fill = danger ? theme.conflict : primary ? theme.accent : null;
   return (
     <Pressable
       accessibilityRole="button"
@@ -26,13 +29,13 @@ export function Button({ label, onPress, theme, disabled, primary, large, access
         styles.button,
         large && styles.large,
         {
-          backgroundColor: primary ? theme.accent : theme.surface,
-          borderColor: primary ? theme.accent : theme.border,
+          backgroundColor: fill ?? theme.surface,
+          borderColor: fill ?? theme.border,
           opacity: disabled ? 0.35 : pressed ? 0.65 : 1,
         },
       ]}
     >
-      <Text style={[styles.label, large && styles.largeLabel, { color: primary ? theme.accentText : theme.text }]}>{label}</Text>
+      <Text style={[styles.label, large && styles.largeLabel, { color: danger ? '#FFFFFF' : primary ? theme.accentText : theme.text }]}>{label}</Text>
     </Pressable>
   );
 }

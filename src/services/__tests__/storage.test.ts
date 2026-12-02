@@ -3,6 +3,7 @@ import {
   applyStoryLoss,
   applyStorySolve,
   clearPracticeGame,
+  eraseProgress,
   loadGame,
   loadPracticeGame,
   loadPracticeStats,
@@ -136,15 +137,55 @@ describe('practice', () => {
 
   it('keeps board style choices and rejects unknown ones', async () => {
     const settings = await loadSettings();
-    expect(settings).toMatchObject({ appearance: 'system', regionBorders: 'bold', cellGap: 'none' });
-    await saveSettings({ ...settings, appearance: 'dark', regionBorders: 'light', cellGap: 'small' });
-    expect(await loadSettings()).toMatchObject({ appearance: 'dark', regionBorders: 'light', cellGap: 'small' });
+    expect(settings).toMatchObject({ appearance: 'system', motion: 'system', regionBorders: 'bold', cellGap: 'none' });
+    await saveSettings({ ...settings, appearance: 'dark', motion: 'reduced', regionBorders: 'light', cellGap: 'small' });
+    expect(await loadSettings()).toMatchObject({ appearance: 'dark', motion: 'reduced', regionBorders: 'light', cellGap: 'small' });
     await saveSettings({
       ...settings,
       appearance: 'sepia' as never,
+      motion: 'wobbly' as never,
       regionBorders: 'thick' as never,
       cellGap: 'huge' as never,
     });
-    expect(await loadSettings()).toMatchObject({ appearance: 'system', regionBorders: 'bold', cellGap: 'none' });
+    expect(await loadSettings()).toMatchObject({ appearance: 'system', motion: 'system', regionBorders: 'bold', cellGap: 'none' });
+  });
+});
+
+describe('eraseProgress', () => {
+  const tick = () => new Promise((r) => setTimeout(r, 0));
+
+  it('erases progress, scores, saves and practice stats, but keeps settings', async () => {
+    const settings = { ...(await loadSettings()), haptics: false };
+    await saveSettings(settings);
+    await recordSolve(STORY_TRACK, 1, result(5000));
+    await applyStorySolve(3);
+    await saveGame(STORY_TRACK, 2, { regions: [0], marks: [0], elapsedMs: 0, stats: EMPTY_STATS });
+    await recordPracticeWin('easy', 5, 1000);
+    await eraseProgress();
+    expect(await loadProgress()).toEqual({});
+    expect((await loadStoryScore()).total).toBe(0);
+    expect(await loadGame(STORY_TRACK, 2)).toBeNull();
+    expect(await loadPracticeStats()).toEqual({});
+    expect(await loadSettings()).toEqual(settings);
+  });
+
+  it('stops games opened before the erase from saving themselves back', async () => {
+    const story = storyStorage(4);
+    const practice = practiceStorage({ difficulty: 'easy', size: 5, seed: 1, solution: [0, 2, 4, 1, 3] });
+    await eraseProgress();
+    const saved = { regions: new Array(25).fill(0), marks: new Array(25).fill(0), elapsedMs: 0, stats: EMPTY_STATS };
+    story.save(saved);
+    practice.save(saved);
+    await story.recordSolve(result(1000));
+    await practice.recordSolve(result(1000));
+    await tick();
+    expect(await loadGame(STORY_TRACK, 4)).toBeNull();
+    expect(await loadPracticeGame()).toBeNull();
+    expect(await loadProgress()).toEqual({});
+    expect(await loadPracticeStats()).toEqual({});
+    // Games opened after the erase save as usual.
+    storyStorage(4).save(saved);
+    await tick();
+    expect(await loadGame(STORY_TRACK, 4)).not.toBeNull();
   });
 });
