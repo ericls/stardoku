@@ -40,6 +40,7 @@ function Navigator() {
           name="story/[level]"
           options={{ title: '', gestureEnabled: false, ...webBack('/story', theme.text) }}
         />
+        <Stack.Screen name="story/nova" options={{ title: '', gestureEnabled: false, ...webBack('/story', theme.text) }} />
         <Stack.Screen
           name="practice/index"
           options={{ title: 'Practice', gestureEnabled: false, ...webBack('/', theme.text) }}

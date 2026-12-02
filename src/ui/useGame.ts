@@ -48,6 +48,11 @@ export interface SolveResult {
  */
 export interface Challenge {
   sparks: number;
+  /**
+   * A nova challenge: one life, the nova (`sparks` is 1), and one attempt. Giving up loses it
+   * (`forfeit`) instead of starting over, and a loss can't be retried.
+   */
+  nova?: boolean;
   /** Scores the solve; called once, before the solve is recorded. */
   onSolve(sparksLeft: number): Promise<SolveBonus>;
   onLose(): void;
@@ -204,6 +209,19 @@ export function useGame({ puzzle, storage, saved, autoX, challenge }: GameOption
     [puzzle, persist, finishSolved, commitSnapshot],
   );
 
+  /** Ends the round as lost: the save goes (a lost attempt can't be resumed) and the challenge is told. */
+  const lose = useCallback(
+    (c: Challenge) => {
+      lostRef.current = true;
+      setLost(true);
+      stopTimer();
+      if (saveTimer.current) clearTimeout(saveTimer.current);
+      storage.clear();
+      c.onLose();
+    },
+    [stopTimer, storage],
+  );
+
   /**
    * Challenge only: a star on a wrong cell is refused. The cell gets a locked X, a spark is lost,
    * and the progress is saved at once so quitting can't undo the penalty. No sparks left: lost.
@@ -221,14 +239,9 @@ export function useGame({ puzzle, storage, saved, autoX, challenge }: GameOption
         persist();
         return;
       }
-      lostRef.current = true;
-      setLost(true);
-      stopTimer();
-      if (saveTimer.current) clearTimeout(saveTimer.current);
-      storage.clear();
-      c.onLose();
+      lose(c);
     },
-    [puzzle, persist, stopTimer, storage, commitSnapshot],
+    [puzzle, persist, lose, commitSnapshot],
   );
 
   /** A cell just revealed by the cross-out item, for the board to highlight; `key` as for `flash`. */
@@ -329,6 +342,12 @@ export function useGame({ puzzle, storage, saved, autoX, challenge }: GameOption
     persist();
   }, [replay, persist]);
 
+  /** Gives up a challenge mid-round, losing it (nova challenges, which can't be restarted). */
+  const forfeit = useCallback(() => {
+    const c = challengeRef.current;
+    if (c && !snapRef.current.analysis.solved && !lostRef.current) lose(c);
+  }, [lose]);
+
   return {
     marks: snap.game.marks,
     locked: snap.game.locked,
@@ -353,5 +372,6 @@ export function useGame({ puzzle, storage, saved, autoX, challenge }: GameOption
     clear: useCallback(() => apply(clearBoard), [apply]),
     replay,
     restart,
+    forfeit,
   };
 }

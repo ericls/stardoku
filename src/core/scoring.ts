@@ -3,9 +3,13 @@
  * and losing them all loses the level (it can be retried at once). Solving earns
  * sparks left × the streak multiplier, which then grows by one per solve up to MAX_MULTIPLIER;
  * a loss resets it to 1. Replays of solved levels and practice mode don't score.
+ *
+ * A nova challenge (see storyPlan.ts) is played with one life, the nova, which counts as
+ * NOVA_VALUE sparks when the puzzle is solved: one wrong star loses it, and the streak with it.
  */
 export const SPARKS_PER_LEVEL = 3;
 export const MAX_MULTIPLIER = 5;
+export const NOVA_VALUE = 5;
 
 export interface StoryScore {
   /** Points earned so far. */
@@ -26,14 +30,18 @@ export interface SolveBonus {
   earned: number;
   total: number;
   nextMultiplier: number;
+  /** Earned with a nova: `sparks` is the nova's worth. */
+  nova?: boolean;
 }
 
 export function sparksLeft(wrongStars: number, sparks = SPARKS_PER_LEVEL): number {
   return Math.max(0, sparks - wrongStars);
 }
 
-export function scoreSolve(score: StoryScore, sparks: number): { score: StoryScore; bonus: SolveBonus } {
-  const earned = Math.max(0, sparks) * score.multiplier;
+/** Scores a solve: `sparks` left × multiplier, or with `nova`, a nova's worth × multiplier. */
+export function scoreSolve(score: StoryScore, sparks: number, nova = false): { score: StoryScore; bonus: SolveBonus } {
+  const worth = nova ? NOVA_VALUE : Math.max(0, sparks);
+  const earned = worth * score.multiplier;
   const streak = score.streak + 1;
   const next: StoryScore = {
     total: score.total + earned,
@@ -43,7 +51,14 @@ export function scoreSolve(score: StoryScore, sparks: number): { score: StorySco
   };
   return {
     score: next,
-    bonus: { sparks, multiplier: score.multiplier, earned, total: next.total, nextMultiplier: next.multiplier },
+    bonus: {
+      sparks: worth,
+      multiplier: score.multiplier,
+      earned,
+      total: next.total,
+      nextMultiplier: next.multiplier,
+      ...(nova ? { nova } : {}),
+    },
   };
 }
 

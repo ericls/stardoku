@@ -2,7 +2,7 @@ import { Stack, useFocusEffect, useRouter } from 'expo-router';
 import { useCallback, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { loadPracticeGame, loadProgress, nextLevel, PracticeGame, STORY_TRACK } from '@/services/storage';
+import { loadNovaStatus, loadPracticeGame, loadProgress, nextLevel, PracticeGame, STORY_TRACK } from '@/services/storage';
 import { DIFFICULTY_LABELS } from '@/ui/DifficultyPicker';
 import { STORY_LEVEL_COUNT } from '@/story/levels';
 import { SettingsButton } from '@/ui/SettingsButton';
@@ -15,10 +15,12 @@ export default function Home() {
   const insets = useSafeAreaInsets();
   const [storyNext, setStoryNext] = useState<number | null>(null);
   const [practice, setPractice] = useState<PracticeGame | null>(null);
+  const [novaReady, setNovaReady] = useState(false);
   useFocusEffect(
     useCallback(() => {
       loadProgress().then((p) => setStoryNext(nextLevel(p, STORY_TRACK)));
       loadPracticeGame().then(setPractice);
+      loadNovaStatus().then((n) => setNovaReady(!!n.game || n.offer !== null));
     }, []),
   );
   const storyDetail =
@@ -41,6 +43,7 @@ export default function Home() {
           theme={theme}
           title="Story"
           detail={storyDetail}
+          badge={novaReady ? 'Nova ready' : undefined}
           onPress={() => router.push('/story')}
         />
         <ModeCard

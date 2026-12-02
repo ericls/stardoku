@@ -4,6 +4,7 @@ import { MAX_SIZE, MIN_SIZE } from '@/core/generator';
 import { Inventory, parseInventory } from '@/core/items';
 import { parseStoryScore, scoreLoss, scoreSolve, SolveBonus, StoryScore } from '@/core/scoring';
 import { LevelRecord, LevelResult, parseStats, PlayStats, withResult } from '@/core/stats';
+import { nextNovaLevel, novaOnOffer, novaSlot } from '@/core/storyPlan';
 
 /**
  * Local persistence for settings and progress. Everything lives on the device, so the app works
@@ -18,6 +19,8 @@ const KEY_STORY_SCORE = 'stardoku:v2:story-score';
 const KEY_PRACTICE_GAME = 'stardoku:v2:practice-game';
 const KEY_PRACTICE_STATS = 'stardoku:v2:practice-stats';
 const KEY_ITEMS = 'stardoku:v1:items';
+const KEY_NOVA = 'stardoku:v1:nova';
+const KEY_NOVA_GAME = 'stardoku:v1:nova-game';
 const gameKey = (track: string, level: number) => `stardoku:v1:game:${track}:${level}`;
 const KEY_PREFIX = 'stardoku:';
 
@@ -158,9 +161,9 @@ export async function loadStoryScore(): Promise<StoryScore> {
   return parseStoryScore(await readJson<unknown>(KEY_STORY_SCORE));
 }
 
-/** Scores a solve of the current story level and saves the new total and multiplier. */
-export async function applyStorySolve(sparks: number): Promise<SolveBonus> {
-  const { score, bonus } = scoreSolve(await loadStoryScore(), sparks);
+/** Scores a solve of the current story level (or a nova challenge) and saves the new total and multiplier. */
+export async function applyStorySolve(sparks: number, nova = false): Promise<SolveBonus> {
+  const { score, bonus } = scoreSolve(await loadStoryScore(), sparks, nova);
   await writeJson(KEY_STORY_SCORE, score);
   return bonus;
 }
@@ -170,6 +173,125 @@ export async function applyStoryLoss(): Promise<StoryScore> {
   const score = scoreLoss(await loadStoryScore());
   await writeJson(KEY_STORY_SCORE, score);
   return score;
+}
+
+// --- Nova challenges: optional one-life bonus puzzles, offered every few story levels. ---
+
+/** What's become of the nova challenges offered so far (see novaSlot in storyPlan.ts). */
+export interface NovaRecord {
+  /** The latest slot the player has taken up; slots up to it are no longer on offer. */
+  taken: number;
+  wins: number;
+  losses: number;
+  /** Fastest win, if any. */
+  bestMs?: number;
+}
+
+/** The nova challenge in progress, including its puzzle, so it can be continued as is. */
+export interface NovaGame extends SavedGame {
+  slot: number;
+  difficulty: Difficulty;
+  size: number;
+  seed: number;
+  solution: number[];
+}
+
+export async function loadNovaRecord(): Promise<NovaRecord> {
+  const v = ((await readJson<unknown>(KEY_NOVA)) ?? {}) as Partial<Record<keyof NovaRecord, unknown>>;
+  const n = (x: unknown) => (typeof x === 'number' && Number.isFinite(x) && x >= 0 ? Math.floor(x) : 0);
+  return {
+    taken: n(v.taken),
+    wins: n(v.wins),
+    losses: n(v.losses),
+    ...(typeof v.bestMs === 'number' && v.bestMs > 0 ? { bestMs: v.bestMs } : {}),
+  };
+}
+
+async function updateNovaRecord(change: (record: NovaRecord) => NovaRecord): Promise<NovaRecord> {
+  const next = change(await loadNovaRecord());
+  await writeJson(KEY_NOVA, next);
+  return next;
+}
+
+export async function loadNovaGame(): Promise<NovaGame | null> {
+  const g = await readJson<NovaGame>(KEY_NOVA_GAME);
+  if (!g || !isDifficulty(g.difficulty) || !isBoardSize(g.size) || !Number.isInteger(g.slot)) return null;
+  const cells = g.size * g.size;
+  if (g.regions?.length !== cells || g.marks?.length !== cells || g.solution?.length !== g.size) return null;
+  return { ...g, stats: parseStats(g.stats) };
+}
+
+export interface NovaStatus {
+  /** A nova challenge in progress, to continue. */
+  game: NovaGame | null;
+  /** The slot of the nova challenge on offer (none while one is in progress). */
+  offer: number | null;
+  /** The story level whose solve brings the next offer, if there's another. */
+  nextAt: number | null;
+}
+
+/**
+ * Where the player stands with nova challenges: one to continue, one on offer, or when the next
+ * comes. `solved` (story levels solved) is read from the progress unless given, e.g. by a level
+ * being solved right now, before its solve is recorded.
+ */
+export async function loadNovaStatus(solved?: number): Promise<NovaStatus> {
+  const [progress, record, saved] = await Promise.all([loadProgress(), loadNovaRecord(), loadNovaGame()]);
+  solved ??= nextLevel(progress, STORY_TRACK) - 1;
+  // A save holding a wrong star is a lost attempt whose save outlived it: never resumable.
+  const game = saved && saved.stats.wrongStars === 0 ? saved : null;
+  return { game, offer: game ? null : novaOnOffer(solved, record.taken), nextAt: nextNovaLevel(novaSlot(solved)) };
+}
+
+/**
+ * Takes up the nova challenge in `game.slot`: saves the game (so leaving finds it again) and
+ * marks the offer as used, so it can't be dealt again for a fresh puzzle.
+ */
+export async function startNovaGame(game: NovaGame): Promise<void> {
+  await writeJson(KEY_NOVA_GAME, game);
+  await updateNovaRecord((r) => ({ ...r, taken: Math.max(r.taken, game.slot) }));
+}
+
+async function clearNovaGame(): Promise<void> {
+  try {
+    await AsyncStorage.removeItem(KEY_NOVA_GAME);
+  } catch {
+    // Ignore: the next nova challenge overwrites it.
+  }
+}
+
+/**
+ * A lost nova challenge: one wrong star, or given up. The streak resets, as for a lost level.
+ * (The game's own save is cleared through its GameStorage.)
+ */
+export async function applyNovaLoss(): Promise<void> {
+  await updateNovaRecord((r) => ({ ...r, losses: r.losses + 1 }));
+  await applyStoryLoss();
+}
+
+/** Storage for the nova challenge in progress; a solve is recorded in the nova record. */
+export function novaStorage(game: Pick<NovaGame, 'slot' | 'difficulty' | 'size' | 'seed' | 'solution'>): GameStorage {
+  const { slot, difficulty, size, seed, solution } = game;
+  const erased = erasedSince(generation);
+  return {
+    save: (saved) => {
+      if (!erased()) void writeJson(KEY_NOVA_GAME, { ...saved, slot, difficulty, size, seed, solution });
+    },
+    clear: () => {
+      if (!erased()) void clearNovaGame();
+    },
+    recordSolve: async (result) => {
+      if (erased()) return { bestMs: result.timeMs, newBest: false };
+      const prev = await loadNovaRecord();
+      const newBest = prev.bestMs === undefined || result.timeMs < prev.bestMs;
+      const record = await updateNovaRecord((r) => ({
+        ...r,
+        wins: r.wins + 1,
+        bestMs: newBest ? result.timeMs : r.bestMs,
+      }));
+      return { bestMs: record.bestMs ?? result.timeMs, newBest };
+    },
+  };
 }
 
 /** The player's story-mode items (practice games don't use them). Never saved yet: a fresh start. */

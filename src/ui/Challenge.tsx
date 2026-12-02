@@ -1,15 +1,29 @@
 import { useEffect, useRef, useState } from 'react';
 import { Animated, StyleSheet, Text, View } from 'react-native';
+import { NOVA_VALUE } from '@/core/scoring';
 import { Button } from './Button';
+import { Nova } from './Nova';
 import { Theme } from './theme';
 
 export const SPARK = '✦';
 
 /**
  * Sparks left in the current story level, plus the streak multiplier the next solve will get.
- * Gives a little shake when a spark is lost.
+ * Gives a little shake when a spark is lost. A nova challenge shows its one nova instead.
  */
-export function SparksMeter({ left, max, multiplier, theme }: { left: number; max: number; multiplier: number; theme: Theme }) {
+export function SparksMeter({
+  left,
+  max,
+  multiplier,
+  nova,
+  theme,
+}: {
+  left: number;
+  max: number;
+  multiplier: number;
+  nova?: boolean;
+  theme: Theme;
+}) {
   const [shake] = useState(() => new Animated.Value(0));
   const previous = useRef(left);
   useEffect(() => {
@@ -26,16 +40,24 @@ export function SparksMeter({ left, max, multiplier, theme }: { left: number; ma
     <View
       style={styles.meter}
       accessible
-      accessibilityLabel={`${left} of ${max} sparks left. Score multiplier times ${multiplier}.`}
+      accessibilityLabel={
+        nova
+          ? `Nova challenge: one life, worth ${NOVA_VALUE} sparks. Score multiplier times ${multiplier}.`
+          : `${left} of ${max} sparks left. Score multiplier times ${multiplier}.`
+      }
     >
       <Animated.View
         style={[styles.sparks, { transform: [{ translateX: shake.interpolate({ inputRange: [-1, 1], outputRange: [-6, 6] }) }] }]}
       >
-        {Array.from({ length: max }, (_, i) => (
-          <Text key={i} style={[styles.spark, { color: i < left ? theme.star : theme.border }]}>
-            {SPARK}
-          </Text>
-        ))}
+        {nova ? (
+          <Nova size={28} theme={theme} spent={left <= 0} />
+        ) : (
+          Array.from({ length: max }, (_, i) => (
+            <Text key={i} style={[styles.spark, { color: i < left ? theme.star : theme.border }]}>
+              {SPARK}
+            </Text>
+          ))
+        )}
       </Animated.View>
       <View style={[styles.multiplier, { borderColor: theme.accent }]}>
         <Text style={[styles.multiplierText, { color: theme.accent }]}>×{multiplier}</Text>
@@ -44,8 +66,44 @@ export function SparksMeter({ left, max, multiplier, theme }: { left: number; ma
   );
 }
 
-/** Shown over the board when the last spark is gone. */
-export function OutOfSparks({ theme, onRetry, onExit }: { theme: Theme; onRetry(): void; onExit?(): void }) {
+/**
+ * Shown over the board when the last spark is gone. A nova challenge can't be retried: it only
+ * offers the way out.
+ */
+export function OutOfSparks({
+  theme,
+  nova,
+  onRetry,
+  onExit,
+}: {
+  theme: Theme;
+  nova?: boolean;
+  onRetry(): void;
+  onExit?(): void;
+}) {
+  if (nova) {
+    return (
+      <View style={styles.overlay} pointerEvents="box-none">
+        <View
+          accessibilityViewIsModal
+          accessibilityLiveRegion="polite"
+          style={[styles.card, { backgroundColor: theme.surface, borderColor: theme.border }]}
+        >
+          <Nova size={40} theme={theme} spent />
+          <Text style={[styles.title, { color: theme.text }]}>Nova lost</Text>
+          <Text style={[styles.detail, { color: theme.textMuted }]}>
+            A nova challenge ends at the first wrong star. Your streak bonus is back to ×1. Another nova comes along in a
+            few levels.
+          </Text>
+          {onExit && (
+            <View style={styles.row}>
+              <Button label="Back to story" theme={theme} primary onPress={onExit} />
+            </View>
+          )}
+        </View>
+      </View>
+    );
+  }
   return (
     <View style={styles.overlay} pointerEvents="box-none">
       <View
@@ -68,19 +126,40 @@ export function OutOfSparks({ theme, onRetry, onExit }: { theme: Theme; onRetry(
 
 /**
  * Asks before restarting mid-game. In a challenge (`multiplier` given) that gives up the streak
- * bonus; otherwise it just wipes the marks and the clock.
+ * bonus; otherwise it just wipes the marks and the clock. A nova challenge can't be restarted, only
+ * forfeited, which loses it.
  */
 export function ConfirmRestart({
   theme,
   multiplier,
+  nova,
   onCancel,
   onConfirm,
 }: {
   theme: Theme;
   multiplier?: number;
+  nova?: boolean;
   onCancel(): void;
   onConfirm(): void;
 }) {
+  if (nova) {
+    return (
+      <View style={styles.overlay} pointerEvents="box-none">
+        <View accessibilityViewIsModal style={[styles.card, { backgroundColor: theme.surface, borderColor: theme.border }]}>
+          <Text style={[styles.title, { color: theme.text }]}>Forfeit the nova?</Text>
+          <Text style={[styles.detail, { color: theme.textMuted }]}>
+            {multiplier !== undefined && multiplier > 1
+              ? `The nova is lost and your streak bonus drops from ×${multiplier} to ×1.`
+              : 'The nova is lost, and this challenge with it.'}
+          </Text>
+          <View style={styles.row}>
+            <Button label="Keep playing" theme={theme} onPress={onCancel} />
+            <Button label="Forfeit" theme={theme} danger onPress={onConfirm} />
+          </View>
+        </View>
+      </View>
+    );
+  }
   return (
     <View style={styles.overlay} pointerEvents="box-none">
       <View accessibilityViewIsModal style={[styles.card, { backgroundColor: theme.surface, borderColor: theme.border }]}>

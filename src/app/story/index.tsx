@@ -2,11 +2,13 @@ import { useFocusEffect, useRouter } from 'expo-router';
 import { ComponentRef, useCallback, useRef, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { MAX_MULTIPLIER, SPARKS_PER_LEVEL, StoryScore } from '@/core/scoring';
-import { loadProgress, loadStoryScore, nextLevel, Progress, STORY_TRACK } from '@/services/storage';
+import { MAX_MULTIPLIER, NOVA_VALUE, SPARKS_PER_LEVEL, StoryScore } from '@/core/scoring';
+import { NOVA_EVERY } from '@/core/storyPlan';
+import { loadNovaStatus, loadProgress, loadStoryScore, nextLevel, NovaStatus, Progress, STORY_TRACK } from '@/services/storage';
 import { isMilestone, STORY_LEVEL_COUNT } from '@/story/levels';
 import { Button } from '@/ui/Button';
 import { SPARK } from '@/ui/Challenge';
+import { Nova } from '@/ui/Nova';
 import { Theme, useTheme } from '@/ui/theme';
 
 const COLUMNS = 5;
@@ -26,6 +28,7 @@ export default function StoryScreen() {
   const [gridWidth, setGridWidth] = useState(0);
   const [progress, setProgress] = useState<Progress | null>(null);
   const [score, setScore] = useState<StoryScore | null>(null);
+  const [nova, setNova] = useState<NovaStatus | null>(null);
   // The level grid is tucked away; Continue is what most visits are for.
   const [showLevels, setShowLevels] = useState(false);
   const scroll = useRef<ComponentRef<typeof ScrollView>>(null);
@@ -33,14 +36,15 @@ export default function StoryScreen() {
 
   useFocusEffect(
     useCallback(() => {
-      Promise.all([loadProgress(), loadStoryScore()]).then(([p, s]) => {
+      Promise.all([loadProgress(), loadStoryScore(), loadNovaStatus()]).then(([p, s, n]) => {
         setProgress(p);
         setScore(s);
+        setNova(n);
       });
     }, []),
   );
 
-  if (!progress || !score) return <View style={{ flex: 1, backgroundColor: theme.background }} />;
+  if (!progress || !score || !nova) return <View style={{ flex: 1, backgroundColor: theme.background }} />;
 
   const next = Math.min(nextLevel(progress, STORY_TRACK), STORY_LEVEL_COUNT + 1);
   const finished = next > STORY_LEVEL_COUNT;
@@ -100,6 +104,8 @@ export default function StoryScreen() {
         )}
       </View>
 
+      <NovaCard status={nova} multiplier={score.multiplier} theme={theme} onPress={() => router.push('/story/nova')} />
+
       {/* Solved levels stay out of the way until asked for. */}
       {!finished && next > 1 && (
         <Pressable
@@ -145,6 +151,54 @@ export default function StoryScreen() {
         </Text>
       )}
     </ScrollView>
+  );
+}
+
+/**
+ * The nova challenge: one to continue or on offer (with a button into it), or, quietly, when the
+ * next one comes.
+ */
+function NovaCard({
+  status,
+  multiplier,
+  theme,
+  onPress,
+}: {
+  status: NovaStatus;
+  multiplier: number;
+  theme: Theme;
+  onPress(): void;
+}) {
+  const ready = status.game || status.offer !== null;
+  if (!ready) {
+    if (status.nextAt === null) return null;
+    return (
+      <View style={styles.novaNext}>
+        <Nova size={18} theme={theme} spent />
+        <Text style={[styles.novaNextText, { color: theme.textMuted }]}>
+          Every {NOVA_EVERY} levels, a nova challenge. Next: after level {status.nextAt}.
+        </Text>
+      </View>
+    );
+  }
+  return (
+    <View style={[styles.nova, { backgroundColor: theme.surface, borderColor: theme.star }]}>
+      <View style={styles.novaHead}>
+        <Nova size={40} theme={theme} />
+        <View style={styles.novaText}>
+          <Text style={[styles.novaTitle, { color: theme.text }]}>
+            {status.game ? 'Nova challenge in progress' : 'Nova challenge ready'}
+          </Text>
+          <Text style={[styles.novaDetail, { color: theme.textMuted }]}>
+            One life, worth {NOVA_VALUE} <Text style={{ color: theme.star }}>{SPARK}</Text>:{' '}
+            {`+${NOVA_VALUE * multiplier} at ×${multiplier}`}. A wrong star loses it and your streak.
+          </Text>
+        </View>
+      </View>
+      <View style={styles.novaButton}>
+        <Button label={status.game ? 'Continue nova' : 'Play nova'} theme={theme} onPress={onPress} />
+      </View>
+    </View>
   );
 }
 
@@ -214,4 +268,12 @@ const styles = StyleSheet.create({
   tileNumber: { fontWeight: '700', fontVariant: ['tabular-nums'] },
   tileStar: { fontSize: 12, marginTop: -2 },
   ahead: { fontSize: 14, textAlign: 'center' },
+  nova: { maxWidth: 560, width: '100%', borderRadius: 20, borderWidth: 1.5, padding: 16, gap: 12 },
+  novaHead: { flexDirection: 'row', alignItems: 'center', gap: 16 },
+  novaText: { flex: 1, gap: 2 },
+  novaTitle: { fontSize: 18, fontWeight: '700' },
+  novaDetail: { fontSize: 14, lineHeight: 19 },
+  novaButton: { flexDirection: 'row' },
+  novaNext: { flexDirection: 'row', alignItems: 'center', gap: 8, maxWidth: 560, paddingHorizontal: 8 },
+  novaNextText: { fontSize: 13, flexShrink: 1 },
 });

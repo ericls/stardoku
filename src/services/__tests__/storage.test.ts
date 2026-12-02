@@ -1,18 +1,23 @@
 import { INITIAL_INVENTORY } from '@/core/items';
 import { EMPTY_STATS, withResult } from '@/core/stats';
 import {
+  applyNovaLoss,
   applyStoryLoss,
   applyStorySolve,
   clearPracticeGame,
   eraseProgress,
   loadGame,
   loadInventory,
+  loadNovaRecord,
+  loadNovaStatus,
   loadPracticeGame,
   loadPracticeStats,
   loadProgress,
   loadSettings,
   loadStoryScore,
   nextLevel,
+  NovaGame,
+  novaStorage,
   practiceKey,
   practiceStorage,
   recordPracticeWin,
@@ -21,9 +26,11 @@ import {
   saveInventory,
   savePracticeGame,
   saveSettings,
+  startNovaGame,
   STORY_TRACK,
   storyStorage,
 } from '../storage';
+import { NOVA_EVERY } from '@/core/storyPlan';
 
 const result = (timeMs: number, wrongStars = 0, completedAt = 1) => ({
   timeMs,
@@ -201,5 +208,60 @@ describe('inventory', () => {
     expect(await loadInventory()).toEqual(INITIAL_INVENTORY);
     await saveInventory({ starReveal: 2, crossOut: 0 });
     expect(await loadInventory()).toEqual({ starReveal: 2, crossOut: 0 });
+  });
+});
+
+describe('nova challenges', () => {
+  const game: NovaGame = {
+    slot: 1,
+    difficulty: 'medium',
+    size: 5,
+    seed: 7,
+    solution: [0, 2, 4, 1, 3],
+    regions: new Array(25).fill(0),
+    marks: new Array(25).fill(0),
+    elapsedMs: 0,
+    stats: EMPTY_STATS,
+  };
+  const solveLevels = async (n: number) => {
+    for (let level = 1; level <= n; level++) await recordSolve(STORY_TRACK, level, result(1000));
+  };
+  const flush = () => new Promise((r) => setTimeout(r, 0));
+
+  it(`are offered after every ${NOVA_EVERY}th level and used up once taken`, async () => {
+    await eraseProgress();
+    await solveLevels(NOVA_EVERY - 1);
+    expect(await loadNovaStatus()).toEqual({ game: null, offer: null, nextAt: NOVA_EVERY });
+    await recordSolve(STORY_TRACK, NOVA_EVERY, result(1000));
+    expect(await loadNovaStatus()).toEqual({ game: null, offer: 1, nextAt: NOVA_EVERY * 2 });
+    // A level being solved right now counts before its solve is recorded.
+    expect((await loadNovaStatus(NOVA_EVERY * 2)).offer).toBe(2);
+
+    await startNovaGame(game);
+    expect(await loadNovaStatus()).toMatchObject({ game: { seed: 7, slot: 1 }, offer: null });
+    novaStorage(game).clear();
+    await flush();
+    expect(await loadNovaStatus()).toMatchObject({ game: null, offer: null });
+  });
+
+  it('never resumes a saved attempt that holds a wrong star', async () => {
+    await eraseProgress();
+    await solveLevels(NOVA_EVERY);
+    novaStorage(game).save({ ...game, stats: { ...EMPTY_STATS, wrongStars: 1 } });
+    await flush();
+    expect((await loadNovaStatus()).game).toBeNull();
+  });
+
+  it('record wins with the best time, and losses, which reset the streak', async () => {
+    await eraseProgress();
+    await applyStorySolve(3);
+    await applyStorySolve(3);
+    const bonus = await applyStorySolve(1, true);
+    expect(bonus).toMatchObject({ nova: true, sparks: 5, multiplier: 3, earned: 15 });
+    expect(await novaStorage(game).recordSolve(result(5000))).toEqual({ bestMs: 5000, newBest: true });
+    expect(await novaStorage(game).recordSolve(result(8000))).toEqual({ bestMs: 5000, newBest: false });
+    await applyNovaLoss();
+    expect(await loadNovaRecord()).toEqual({ taken: 0, wins: 2, losses: 1, bestMs: 5000 });
+    expect(await loadStoryScore()).toMatchObject({ multiplier: 1, streak: 0 });
   });
 });

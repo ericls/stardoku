@@ -1,6 +1,7 @@
 import {
   INITIAL_STORY_SCORE,
   MAX_MULTIPLIER,
+  NOVA_VALUE,
   parseStoryScore,
   scoreLoss,
   scoreSolve,
@@ -39,6 +40,13 @@ describe('story scoring', () => {
     expect(lost.streak).toBe(0);
     expect(lost.total).toBe(s.total);
     expect(lost.bestStreak).toBe(4);
+  });
+
+  it(`scores a nova as ${NOVA_VALUE} sparks, and keeps the streak going`, () => {
+    const first = scoreSolve(INITIAL_STORY_SCORE, 3).score;
+    const { score, bonus } = scoreSolve(first, 1, true);
+    expect(bonus).toEqual({ sparks: NOVA_VALUE, multiplier: 2, earned: NOVA_VALUE * 2, total: 3 + NOVA_VALUE * 2, nextMultiplier: 3, nova: true });
+    expect(score.streak).toBe(2);
   });
 
   it('reads saved scores defensively', () => {

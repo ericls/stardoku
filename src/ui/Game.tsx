@@ -3,6 +3,7 @@ import { LayoutChangeEvent, Pressable, StyleSheet, Text, View } from 'react-nati
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Mark, SolvedPuzzle } from '@/core/board';
 import { Item, ITEMS, itemsLeftInGame } from '@/core/items';
+import { NOVA_VALUE } from '@/core/scoring';
 import { GameStorage, SavedGame } from '@/services/storage';
 import { Board } from './Board';
 import { Button } from './Button';
@@ -41,6 +42,8 @@ interface GameProps {
    * round starts, so a level solved just now keeps showing the inventory it was played with.
    */
   ownItems?: boolean;
+  /** A nova challenge is waiting: the win card offers it. */
+  onNova?(): void;
 }
 
 /**
@@ -58,6 +61,7 @@ export function Game({
   onExit,
   scoreTotal,
   ownItems,
+  onNova,
 }: GameProps) {
   const insets = useSafeAreaInsets();
   const { settings, update } = useSettings();
@@ -86,6 +90,7 @@ export function Game({
     () => area && boardLayout(puzzle.size, area.width, area.height - HUD_HEIGHT),
     [area, puzzle.size],
   );
+  const nova = !!challenge?.nova;
   const solved = game.analysis.solved;
   const over = solved || game.lost;
   const reduceMotion = useReduceMotion();
@@ -158,8 +163,15 @@ export function Game({
             {/* Left: sparks and streak (story challenge). Centre: stars left to place. Right: score (story). */}
             <View style={[styles.hud, { width: layout.board }]}>
               <View style={styles.hudSide}>
-                {challenge && game.sparks !== undefined && (
-                  <SparksMeter left={game.sparks} max={challenge.sparks} multiplier={challenge.multiplier} theme={theme} />
+                {/* A won nova is shown on the win card instead (and each canvas costs a WebGL context on web). */}
+                {challenge && game.sparks !== undefined && !(nova && solved) && (
+                  <SparksMeter
+                    left={game.sparks}
+                    max={challenge.sparks}
+                    multiplier={challenge.multiplier}
+                    nova={nova}
+                    theme={theme}
+                  />
                 )}
               </View>
               <StarTray
@@ -173,8 +185,12 @@ export function Game({
                 {scoreTotal !== undefined && !(solved && (!game.result || game.result.bonus)) && (
                   <Score
                     total={scoreTotal}
-                    // What solving now would earn: sparks left × multiplier. Nothing once it's over or on a replay.
-                    potential={challenge && game.sparks !== undefined && !over ? game.sparks * challenge.multiplier : undefined}
+                    // What solving now would earn: sparks left (or the nova's worth) × multiplier. Nothing once it's over or on a replay.
+                    potential={
+                      challenge && game.sparks !== undefined && !over
+                        ? (nova ? NOVA_VALUE : game.sparks) * challenge.multiplier
+                        : undefined
+                    }
                     replay={!challenge && !solved}
                     theme={theme}
                   />
@@ -208,28 +224,34 @@ export function Game({
             bestMs={game.result.bestMs}
             newBest={game.result.newBest}
             theme={theme}
-            onReplay={() => newRound(game.replay)}
+            // A nova challenge is played once: no replay.
+            onReplay={nova ? undefined : () => newRound(game.replay)}
             onNext={onNext}
             nextLabel={nextLabel}
             bonus={game.result.bonus}
+            onNova={onNova}
           />
         )}
-        {game.lost && <OutOfSparks theme={theme} onRetry={() => newRound(game.replay)} onExit={onExit} />}
+        {game.lost && <OutOfSparks theme={theme} nova={nova} onRetry={() => newRound(game.replay)} onExit={onExit} />}
         {confirmRestart && !over && (
           <ConfirmRestart
             theme={theme}
             multiplier={challenge?.multiplier}
+            nova={nova}
             onCancel={() => setConfirmRestart(false)}
             onConfirm={() => {
               setConfirmRestart(false);
-              newRound(game.restart);
+              if (nova) game.forfeit();
+              else newRound(game.restart);
             }}
           />
         )}
       </View>
 
       <Text style={[styles.hint, { color: theme.textMuted }]}>
-        {challenge && !over
+        {nova && !over
+          ? 'Hold: place star (it’s final) · Tap/drag: ✕ · One wrong star ends the nova'
+          : challenge && !over
           ? 'Hold: place star (it’s final) · Tap/drag: ✕ · Red ✕: wrong spot'
           : 'Tap: ✕ on/off · Hold: place star · Drag: paint or erase ✕'}
       </Text>
@@ -246,12 +268,16 @@ export function Game({
           }
         />
         <Button
-          label="Restart"
+          label={nova ? 'Forfeit' : 'Restart'}
           theme={theme}
           onPress={() => setConfirmRestart(true)}
           disabled={over}
           accessibilityHint={
-            challenge ? 'Starts the level over with fresh sparks; resets your streak bonus' : 'Starts this puzzle over'
+            nova
+              ? 'Ends the nova challenge as lost; resets your streak bonus'
+              : challenge
+                ? 'Starts the level over with fresh sparks; resets your streak bonus'
+                : 'Starts this puzzle over'
           }
         />
       </View>

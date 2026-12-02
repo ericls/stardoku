@@ -6,6 +6,7 @@ import {
   applyStoryLoss,
   applyStorySolve,
   loadGame,
+  loadNovaStatus,
   loadProgress,
   loadStoryScore,
   nextLevel,
@@ -34,7 +35,16 @@ export default function StoryLevelScreen() {
   const [state, setState] = useState<
     | { level: number; status: 'loading' }
     | { level: number; status: 'locked' }
-    | { level: number; status: 'ready'; saved: SavedGame | null; current: boolean; multiplier: number; total: number }
+    | {
+        level: number;
+        status: 'ready';
+        saved: SavedGame | null;
+        current: boolean;
+        multiplier: number;
+        total: number;
+        /** A nova challenge is waiting (set when this level's solve unlocks one), offered on the win card. */
+        nova?: boolean;
+      }
   >({ level, status: 'loading' });
 
   useEffect(() => {
@@ -64,9 +74,13 @@ export default function StoryLevelScreen() {
             multiplier,
             onSolve: async (sparksLeft) => {
               const bonus = await applyStorySolve(sparksLeft);
+              const status = await loadNovaStatus(level);
+              const nova = !!status.game || status.offer !== null;
               // Solved: from now on (e.g. Replay) this level is a relaxed replay that doesn't score.
               setState((s) =>
-                s.status === 'ready' ? { ...s, current: false, multiplier: bonus.nextMultiplier, total: bonus.total } : s,
+                s.status === 'ready'
+                  ? { ...s, current: false, multiplier: bonus.nextMultiplier, total: bonus.total, nova }
+                  : s,
               );
               return bonus;
             },
@@ -81,7 +95,7 @@ export default function StoryLevelScreen() {
             },
           }
         : undefined,
-    [current, multiplier],
+    [current, multiplier, level],
   );
 
   const title = puzzle ? `Level ${level}` : 'Story';
@@ -142,6 +156,7 @@ export default function StoryLevelScreen() {
         ownItems={!current}
         onExit={() => router.replace('/story')}
         onNext={() => (last ? router.replace('/story') : router.setParams({ level: String(level + 1) }))}
+        onNova={state.nova ? () => router.replace('/story/nova') : undefined}
       />
     </>
   );
