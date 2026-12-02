@@ -43,7 +43,8 @@ export default function Home() {
           theme={theme}
           title="Story"
           detail={storyDetail}
-          badge={novaReady ? 'Nova ready' : undefined}
+          badge={novaReady ? '✦ Nova ready' : undefined}
+          badgeHighlight={novaReady}
           onPress={() => router.push('/story')}
         />
         <ModeCard
@@ -66,12 +67,15 @@ function ModeCard({
   title,
   detail,
   badge,
+  badgeHighlight,
   onPress,
 }: {
   theme: Theme;
   title: string;
   detail: string;
   badge?: string;
+  /** Draw the badge in gold, for something waiting (a nova challenge). */
+  badgeHighlight?: boolean;
   onPress(): void;
 }) {
   return (
@@ -88,8 +92,13 @@ function ModeCard({
       <View style={styles.titleRow}>
         <Text style={[styles.title, { color: theme.text }]}>{title}</Text>
         {badge && (
-          <View style={[styles.badge, { borderColor: theme.border }]}>
-            <Text style={[styles.badgeText, { color: theme.textMuted }]}>{badge}</Text>
+          <View
+            style={[
+              styles.badge,
+              badgeHighlight ? { borderColor: theme.starOutline, backgroundColor: theme.star } : { borderColor: theme.border },
+            ]}
+          >
+            <Text style={[styles.badgeText, { color: badgeHighlight ? '#1D1B16' : theme.textMuted }]}>{badge}</Text>
           </View>
         )}
       </View>

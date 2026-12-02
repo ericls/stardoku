@@ -19,7 +19,7 @@ import { SPARK } from '@/ui/Challenge';
 import { DIFFICULTY_LABELS } from '@/ui/DifficultyPicker';
 import { Game } from '@/ui/Game';
 import { HomeButton } from '@/ui/HomeButton';
-import { Nova } from '@/ui/Nova';
+import { Nova, NovaButton } from '@/ui/Nova';
 import { SettingsButton } from '@/ui/SettingsButton';
 import { Challenge } from '@/ui/useGame';
 import { useTheme } from '@/ui/theme';
@@ -163,9 +163,11 @@ export default function NovaScreen() {
               bonus. One wrong star ends it and resets your streak bonus. You get one try; it stays on offer until the
               next one comes along.
             </Text>
-            <View style={styles.row}>
-              <Button label="Not now" theme={theme} onPress={back} />
-              <Button label="Start" theme={theme} primary onPress={() => start(screen.slot)} />
+            <View style={styles.actions}>
+              <NovaButton label="Start nova" theme={theme} onPress={() => start(screen.slot)} />
+              <View style={styles.row}>
+                <Button label="Not now" theme={theme} onPress={back} />
+              </View>
             </View>
           </View>
         </View>
@@ -217,4 +219,5 @@ const styles = StyleSheet.create({
   title: { fontSize: 26, fontWeight: '800' },
   detail: { fontSize: 15, lineHeight: 21, textAlign: 'center' },
   row: { flexDirection: 'row', gap: 12, marginTop: 8, alignSelf: 'stretch', minWidth: 240 },
+  actions: { alignSelf: 'stretch', gap: 4, marginTop: 8 },
 });

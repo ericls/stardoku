@@ -1,9 +1,9 @@
 import { useEffect, useState } from 'react';
 import { Animated, Pressable, StyleSheet, Text, View } from 'react-native';
-import { SolveBonus } from '@/core/scoring';
+import { NOVA_VALUE, SolveBonus } from '@/core/scoring';
 import { SPARK } from './Challenge';
 import { formatTime } from './format';
-import { Nova } from './Nova';
+import { Nova, NovaButton } from './Nova';
 import { Theme } from './theme';
 import { useReduceMotion } from './useReduceMotion';
 
@@ -18,7 +18,10 @@ interface Props {
   nextLabel?: string;
   /** Points earned (story mode's current level): the card then leads with the score. */
   bonus?: SolveBonus;
-  /** A nova challenge is waiting: offered under the buttons. */
+  /**
+   * A nova challenge is waiting: it becomes the card's main action, with the next level and
+   * replay as plain secondary buttons below it.
+   */
   onNova?(): void;
 }
 
@@ -109,7 +112,22 @@ export function Celebration({
             </Text>
           </>
         )}
-        <View style={styles.row}>
+        {onNova && (
+          <View style={[styles.novaOffer, { borderColor: theme.border }]}>
+            <Text style={[styles.novaHeading, { color: theme.text }]}>Nova challenge unlocked!</Text>
+            <NovaButton
+              label="Play nova"
+              detail={
+                bonus
+                  ? `One life · +${NOVA_VALUE * bonus.nextMultiplier} at ×${bonus.nextMultiplier}`
+                  : `One life · worth ${NOVA_VALUE} sparks`
+              }
+              theme={theme}
+              onPress={onNova}
+            />
+          </View>
+        )}
+        <View style={[styles.row, onNova && styles.rowAfterNova]}>
           {onReplay && (
             <Pressable
               accessibilityRole="button"
@@ -119,29 +137,20 @@ export function Celebration({
               <Text style={[styles.buttonText, { color: theme.text }]}>Replay</Text>
             </Pressable>
           )}
+          {/* The usual main action, unless a nova is waiting: then it steps back to a plain button. */}
           <Pressable
             accessibilityRole="button"
             onPress={onNext}
             style={({ pressed }) => [
               styles.button,
-              { backgroundColor: theme.accent, borderColor: theme.accent, opacity: pressed ? 0.75 : 1 },
+              onNova
+                ? { borderColor: theme.border, opacity: pressed ? 0.6 : 1 }
+                : { backgroundColor: theme.accent, borderColor: theme.accent, opacity: pressed ? 0.75 : 1 },
             ]}
           >
-            <Text style={[styles.buttonText, { color: theme.accentText }]}>{nextLabel}</Text>
+            <Text style={[styles.buttonText, { color: onNova ? theme.text : theme.accentText }]}>{nextLabel}</Text>
           </Pressable>
         </View>
-        {onNova && (
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="Nova challenge"
-            accessibilityHint="A bonus puzzle with one life, worth five sparks"
-            onPress={onNova}
-            style={({ pressed }) => [styles.novaOffer, { borderColor: theme.star, opacity: pressed ? 0.6 : 1 }]}
-          >
-            <Nova size={22} theme={theme} />
-            <Text style={[styles.buttonText, { color: theme.text }]}>Nova challenge</Text>
-          </Pressable>
-        )}
       </Animated.View>
     </View>
   );
@@ -198,17 +207,15 @@ const styles = StyleSheet.create({
   earned: { fontSize: 20, fontWeight: '700', fontVariant: ['tabular-nums'] },
   novaLine: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   novaOffer: {
-    minHeight: 44,
-    marginTop: 12,
-    paddingHorizontal: 18,
-    borderRadius: 12,
-    borderWidth: 1.5,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 10,
     alignSelf: 'stretch',
+    alignItems: 'center',
+    gap: 10,
+    marginTop: 16,
+    paddingTop: 14,
+    borderTopWidth: StyleSheet.hairlineWidth,
   },
+  novaHeading: { fontSize: 17, fontWeight: '700' },
+  rowAfterNova: { marginTop: 12 },
   button: {
     minHeight: 44,
     minWidth: 110,

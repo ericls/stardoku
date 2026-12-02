@@ -1,6 +1,6 @@
 import { Canvas, LinearGradient, Path, Skia, vec } from '@shopify/react-native-skia';
 import { useEffect, useMemo, useState } from 'react';
-import { Animated, Easing, StyleSheet, View } from 'react-native';
+import { Animated, Easing, Pressable, StyleSheet, Text, View } from 'react-native';
 import { Theme } from './theme';
 import { useReduceMotion } from './useReduceMotion';
 
@@ -166,6 +166,69 @@ export function Nova({ size, theme, spent = false }: { size: number; theme: Them
   );
 }
 
+/**
+ * The call to action for a nova challenge: a gold button with the nova on it and a glow that
+ * breathes around it, so it outshines the plain buttons next to it. Meant to be the screen's
+ * primary action whenever a nova is on offer. With reduced motion the glow fades without moving.
+ */
+export function NovaButton({
+  label,
+  detail,
+  theme,
+  onPress,
+}: {
+  label: string;
+  /** A second line under the label, e.g. what the nova is worth. */
+  detail?: string;
+  theme: Theme;
+  onPress(): void;
+}) {
+  const reduceMotion = useReduceMotion();
+  const [glow] = useState(() => new Animated.Value(0));
+  useEffect(() => {
+    if (reduceMotion === null) return;
+    const loop = Animated.loop(
+      Animated.sequence([
+        Animated.timing(glow, { toValue: 1, duration: PULSE_MS / 2, easing: Easing.inOut(Easing.sin), useNativeDriver: true }),
+        Animated.timing(glow, { toValue: 0, duration: PULSE_MS / 2, easing: Easing.inOut(Easing.sin), useNativeDriver: true }),
+      ]),
+    );
+    loop.start();
+    return () => loop.stop();
+  }, [glow, reduceMotion]);
+
+  return (
+    <View style={styles.buttonWrap}>
+      <Animated.View
+        pointerEvents="none"
+        style={[
+          StyleSheet.absoluteFill,
+          styles.buttonGlow,
+          {
+            boxShadow: `0 0 18px 4px ${GLOW}`,
+            opacity: glow.interpolate({ inputRange: [0, 1], outputRange: [0.35, 1] }),
+          },
+        ]}
+      />
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={detail ? `${label}. ${detail}` : label}
+        onPress={onPress}
+        style={({ pressed }) => [styles.button, { backgroundColor: theme.star, borderColor: theme.starOutline, opacity: pressed ? 0.8 : 1 }]}
+      >
+        <Nova size={30} theme={theme} />
+        <View style={styles.buttonText}>
+          <Text style={[styles.buttonLabel, { color: NOVA_BUTTON_TEXT }]}>{label}</Text>
+          {detail && <Text style={[styles.buttonDetail, { color: NOVA_BUTTON_TEXT }]}>{detail}</Text>}
+        </View>
+      </Pressable>
+    </View>
+  );
+}
+
+/** Dark text on the gold button, in both themes (the gold is the same in both). */
+const NOVA_BUTTON_TEXT = '#1D1B16';
+
 /** A four-pointed sparkle centred on (cx, cy): points `r` out, pinched to `waist` between them. */
 function sparkle(cx: number, cy: number, r: number, waist: number) {
   const b = Skia.PathBuilder.Make().moveTo(cx, cy - r);
@@ -179,4 +242,20 @@ function sparkle(cx: number, cy: number, r: number, waist: number) {
 
 const styles = StyleSheet.create({
   layer: { position: 'absolute' },
+  buttonWrap: { alignSelf: 'stretch' },
+  buttonGlow: { borderRadius: 18 },
+  button: {
+    minHeight: 58,
+    borderRadius: 18,
+    borderWidth: 1.5,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 12,
+    paddingHorizontal: 16,
+    paddingVertical: 8,
+  },
+  buttonText: { alignItems: 'flex-start' },
+  buttonLabel: { fontSize: 19, fontWeight: '800' },
+  buttonDetail: { fontSize: 13, fontWeight: '600', opacity: 0.8 },
 });

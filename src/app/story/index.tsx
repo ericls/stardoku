@@ -8,7 +8,7 @@ import { loadNovaStatus, loadProgress, loadStoryScore, nextLevel, NovaStatus, Pr
 import { isMilestone, STORY_LEVEL_COUNT } from '@/story/levels';
 import { Button } from '@/ui/Button';
 import { SPARK } from '@/ui/Challenge';
-import { Nova } from '@/ui/Nova';
+import { Nova, NovaButton } from '@/ui/Nova';
 import { Theme, useTheme } from '@/ui/theme';
 
 const COLUMNS = 5;
@@ -51,6 +51,9 @@ export default function StoryScreen() {
   const solved = progress[STORY_TRACK] ?? {};
   // Only levels the player has reached are shown: everything solved, plus the next one.
   const reached = Math.min(next, STORY_LEVEL_COUNT);
+  // A waiting nova challenge leads the screen; the next level steps back to a plain button.
+  const novaReady = !!nova.game || nova.offer !== null;
+  const openNova = () => router.push('/story/nova');
   const tile = Math.floor((gridWidth - GAP * (COLUMNS - 1)) / COLUMNS);
   const open = (level: number) => router.push({ pathname: '/story/[level]', params: { level: String(level) } });
 
@@ -69,6 +72,8 @@ export default function StoryScreen() {
         { paddingBottom: insets.bottom + 24 },
       ]}
     >
+      {novaReady && <NovaCard status={nova} multiplier={score.multiplier} theme={theme} onPress={openNova} />}
+
       <View
         style={[styles.continue, { backgroundColor: theme.surface, borderColor: theme.border }]}
         onLayout={(e) => setGridWidth(e.nativeEvent.layout.width)}
@@ -90,9 +95,21 @@ export default function StoryScreen() {
         {/* The main call to action: straight into the next level (or, when done, pick one to replay). */}
         <View style={styles.cta}>
           {finished ? (
-            <Button label={showLevels ? 'Hide levels' : 'Replay a level'} theme={theme} primary large onPress={toggleLevels} />
+            <Button
+              label={showLevels ? 'Hide levels' : 'Replay a level'}
+              theme={theme}
+              primary={!novaReady}
+              large={!novaReady}
+              onPress={toggleLevels}
+            />
           ) : (
-            <Button label={next === 1 ? 'Start' : 'Continue'} theme={theme} primary large onPress={() => open(next)} />
+            <Button
+              label={next === 1 ? 'Start' : novaReady ? `Continue to level ${next}` : 'Continue'}
+              theme={theme}
+              primary={!novaReady}
+              large={!novaReady}
+              onPress={() => open(next)}
+            />
           )}
         </View>
         {!finished && (
@@ -104,7 +121,7 @@ export default function StoryScreen() {
         )}
       </View>
 
-      <NovaCard status={nova} multiplier={score.multiplier} theme={theme} onPress={() => router.push('/story/nova')} />
+      {!novaReady && <NovaCard status={nova} multiplier={score.multiplier} theme={theme} onPress={openNova} />}
 
       {/* Solved levels stay out of the way until asked for. */}
       {!finished && next > 1 && (
@@ -155,8 +172,8 @@ export default function StoryScreen() {
 }
 
 /**
- * The nova challenge: one to continue or on offer (with a button into it), or, quietly, when the
- * next one comes.
+ * The nova challenge: one to continue or on offer, shown first with the screen's main button, or,
+ * quietly, when the next one comes.
  */
 function NovaCard({
   status,
@@ -183,20 +200,20 @@ function NovaCard({
   }
   return (
     <View style={[styles.nova, { backgroundColor: theme.surface, borderColor: theme.star }]}>
-      <View style={styles.novaHead}>
-        <Nova size={40} theme={theme} />
-        <View style={styles.novaText}>
-          <Text style={[styles.novaTitle, { color: theme.text }]}>
-            {status.game ? 'Nova challenge in progress' : 'Nova challenge ready'}
-          </Text>
-          <Text style={[styles.novaDetail, { color: theme.textMuted }]}>
-            One life, worth {NOVA_VALUE} <Text style={{ color: theme.star }}>{SPARK}</Text>:{' '}
-            {`+${NOVA_VALUE * multiplier} at ×${multiplier}`}. A wrong star loses it and your streak.
-          </Text>
-        </View>
-      </View>
+      <Text style={[styles.novaTitle, { color: theme.text }]}>
+        {status.game ? 'Nova challenge in progress' : 'Nova challenge ready!'}
+      </Text>
+      <Text style={[styles.novaDetail, { color: theme.textMuted }]}>
+        One life, worth {NOVA_VALUE} <Text style={{ color: theme.star }}>{SPARK}</Text>. A wrong star loses it and your
+        streak.
+      </Text>
       <View style={styles.novaButton}>
-        <Button label={status.game ? 'Continue nova' : 'Play nova'} theme={theme} onPress={onPress} />
+        <NovaButton
+          label={status.game ? 'Continue nova' : 'Play nova'}
+          detail={`+${NOVA_VALUE * multiplier} at ×${multiplier}`}
+          theme={theme}
+          onPress={onPress}
+        />
       </View>
     </View>
   );
@@ -268,12 +285,10 @@ const styles = StyleSheet.create({
   tileNumber: { fontWeight: '700', fontVariant: ['tabular-nums'] },
   tileStar: { fontSize: 12, marginTop: -2 },
   ahead: { fontSize: 14, textAlign: 'center' },
-  nova: { maxWidth: 560, width: '100%', borderRadius: 20, borderWidth: 1.5, padding: 16, gap: 12 },
-  novaHead: { flexDirection: 'row', alignItems: 'center', gap: 16 },
-  novaText: { flex: 1, gap: 2 },
-  novaTitle: { fontSize: 18, fontWeight: '700' },
-  novaDetail: { fontSize: 14, lineHeight: 19 },
-  novaButton: { flexDirection: 'row' },
+  nova: { maxWidth: 560, width: '100%', borderRadius: 20, borderWidth: 1.5, padding: 20, gap: 4, alignItems: 'center' },
+  novaTitle: { fontSize: 24, fontWeight: '800', textAlign: 'center' },
+  novaDetail: { fontSize: 14, lineHeight: 19, textAlign: 'center' },
+  novaButton: { alignSelf: 'stretch', marginTop: 14 },
   novaNext: { flexDirection: 'row', alignItems: 'center', gap: 8, maxWidth: 560, paddingHorizontal: 8 },
   novaNextText: { fontSize: 13, flexShrink: 1 },
 });
