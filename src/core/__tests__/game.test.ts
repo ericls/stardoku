@@ -227,6 +227,17 @@ describe('locked cells (challenges)', () => {
     expect(strokeModeFor(g.marks, 6)).toBe('erase');
   });
 
+  it('locks a revealed X, taking any star there off the board with its auto-Xs', () => {
+    let g = placeStar(newGame(FIVE), 6, on);
+    expect(g.marks[0]).toBe(Mark.AutoX);
+    g = lockX(g, 6, Mark.RevealedX);
+    expect(g.marks[6]).toBe(Mark.RevealedX);
+    expect(g.marks[0]).toBe(Mark.Empty);
+    expect(tapCell(g, 6)).toBe(g);
+    expect(clearBoard(g).marks[6]).toBe(Mark.RevealedX);
+    expect(undo(g).marks[6]).toBe(Mark.RevealedX);
+  });
+
   it('restores locks from a save, and a new game clears them', () => {
     const locked = newGame(FIVE).marks.map((_, i) => (i === 6 ? Mark.LockedX : Mark.Empty));
     const g = newGame(FIVE, undefined, locked);

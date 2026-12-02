@@ -11,8 +11,9 @@ export interface GameState {
   /** The board as shown: the player's marks with `locked` applied on top. */
   readonly marks: Marks;
   /**
-   * Cells fixed for the rest of the round (Mark.Star or Mark.LockedX; Mark.Empty = not locked).
-   * Used in challenges, where stars can't be taken back and refused stars leave a permanent X.
+   * Cells fixed for the rest of the round (Mark.Star, Mark.LockedX or Mark.RevealedX; Mark.Empty =
+   * not locked). Used in challenges, where stars can't be taken back and refused stars leave a
+   * permanent X, and for cells revealed by items (see items.ts).
    * Locks live outside the undo history: undo, redo and clear never touch locked cells, and only
    * a new game (restart) removes them.
    */
@@ -88,13 +89,15 @@ export function placeLockedStar(state: GameState, i: number, opts: MoveOptions):
 }
 
 /**
- * Locks an X on a cell where a star was refused, for the rest of the round. Not an undo step:
- * undo can't take it back.
+ * Locks an X on a cell for the rest of the round: where a star was refused (LockedX), or where the
+ * cross-out item revealed one (RevealedX). A star on the cell is removed, with its auto-Xs. Not an
+ * undo step: undo can't take it back.
  */
-export function lockX(state: GameState, i: number): GameState {
+export function lockX(state: GameState, i: number, mark: typeof Mark.LockedX | typeof Mark.RevealedX = Mark.LockedX): GameState {
   if (isLocked(state, i)) return state;
-  const locked = withMark(state.locked, i, Mark.LockedX);
-  return { ...state, locked, marks: withLocks(state.marks, locked) };
+  const locked = withMark(state.locked, i, mark);
+  const marks = state.marks[i] === Mark.Star ? withoutStar(state.puzzle, state.marks, i) : state.marks;
+  return { ...state, locked, marks: withLocks(marks, locked) };
 }
 
 /**

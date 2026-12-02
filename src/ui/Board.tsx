@@ -26,6 +26,8 @@ interface Props extends BoardHandlers {
   disabled: boolean;
   /** A rejected star to flash red on `cell`; a new `key` replays the flash. */
   flash?: { cell: number; key: number } | null;
+  /** A cell the cross-out item just revealed, to highlight; a new `key` replays it. */
+  revealed?: { cell: number; key: number } | null;
   /** Don't draw the stars (they're flying off in the win animation). */
   hideStars?: boolean;
   /** Reduced motion (`null` until known; see useReduceMotion): animations fade instead of moving. */
@@ -38,7 +40,8 @@ interface Props extends BoardHandlers {
  * of cells without per-cell widgets or hit testing.
  */
 function BoardImpl(props: Props) {
-  const { puzzle, marks, analysis, cell, theme, patterns, borders, gap, disabled, flash, hideStars, reduceMotion } = props;
+  const { puzzle, marks, analysis, cell, theme, patterns, borders, gap, disabled, flash, revealed, hideStars, reduceMotion } =
+    props;
   const size = puzzle.size;
   const board = size * cell;
 
@@ -185,6 +188,14 @@ function BoardImpl(props: Props) {
               strokeWidth={markPaths.xWidth * 1.15}
               strokeCap="round"
             />
+            {/* A given: solid and a little bolder than the player's own Xs. */}
+            <Path
+              path={markPaths.revealedXs}
+              color={theme.mark}
+              style="stroke"
+              strokeWidth={markPaths.xWidth * 1.35}
+              strokeCap="round"
+            />
             {!hideStars &&
               [
               { path: markPaths.stars, fill: theme.star },
@@ -222,6 +233,9 @@ function BoardImpl(props: Props) {
       )}
       {flash && (
         <RejectedStar key={flash.key} cell={cell} index={flash.cell} size={size} theme={theme} reduceMotion={reduce} />
+      )}
+      {revealed && (
+        <RevealGlow key={revealed.key} cell={cell} index={revealed.cell} size={size} theme={theme} reduceMotion={reduce} />
       )}
       {holdCell !== -1 && marks[holdCell] !== Mark.Star && (
         <HoldGhost cell={cell} index={holdCell} size={size} charge={charge} theme={theme} reduceMotion={reduce} />
@@ -396,6 +410,59 @@ function RejectedStar(props: { cell: number; index: number; size: number; theme:
     >
       <StarCanvas cell={cell} color={theme.conflict} theme={theme} />
     </Animated.View>
+  );
+}
+
+/**
+ * Draws the eye to a cell an item revealed: the cell lights up and a ring spreads from it, then
+ * both fade. With reduced motion the ring glows in place instead of spreading.
+ */
+function RevealGlow(props: { cell: number; index: number; size: number; theme: Theme; reduceMotion: boolean }) {
+  const { cell, index, size, theme, reduceMotion } = props;
+  const [t] = useState(() => new Animated.Value(0));
+  useEffect(() => {
+    Animated.timing(t, { toValue: 1, duration: 900, easing: Easing.out(Easing.quad), useNativeDriver: true }).start();
+  }, [t]);
+  const ring = cell * 1.6;
+  const stroke = Math.max(1.5, cell * 0.05);
+  return (
+    <View
+      pointerEvents="none"
+      style={{
+        position: 'absolute',
+        left: (index % size) * cell,
+        top: Math.floor(index / size) * cell,
+        width: cell,
+        height: cell,
+      }}
+    >
+      <Animated.View
+        style={{
+          position: 'absolute',
+          left: 0,
+          top: 0,
+          right: 0,
+          bottom: 0,
+          backgroundColor: theme.surface,
+          opacity: t.interpolate({ inputRange: [0, 0.15, 1], outputRange: [0, 0.6, 0] }),
+        }}
+      />
+      <Animated.View
+        style={{
+          position: 'absolute',
+          left: (cell - ring) / 2,
+          top: (cell - ring) / 2,
+          width: ring,
+          height: ring,
+          opacity: t.interpolate({ inputRange: [0, reduceMotion ? 0.35 : 0.12, 1], outputRange: [0, 0.9, 0] }),
+          transform: [{ scale: reduceMotion ? 0.7 : t.interpolate({ inputRange: [0, 1], outputRange: [0.4, 1] }) }],
+        }}
+      >
+        <Canvas style={{ width: ring, height: ring }}>
+          <Circle cx={ring / 2} cy={ring / 2} r={ring / 2 - stroke} color={theme.accent} style="stroke" strokeWidth={stroke} />
+        </Canvas>
+      </Animated.View>
+    </View>
   );
 }
 

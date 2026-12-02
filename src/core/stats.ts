@@ -1,3 +1,5 @@
+import { Item } from './items';
+
 /**
  * What a player did while solving a level. Nothing is scored yet; these are recorded (and saved
  * with in-progress games, so leaving a level can't wipe them) so that scoring, penalties for wrong
@@ -10,9 +12,12 @@ export interface PlayStats {
   wrongStars: number;
   /** Times the player pressed Undo. */
   undos: number;
+  /** Items used: stars revealed and cells crossed out (see items.ts). */
+  starReveals: number;
+  crossOuts: number;
 }
 
-export const EMPTY_STATS: PlayStats = { starsPlaced: 0, wrongStars: 0, undos: 0 };
+export const EMPTY_STATS: PlayStats = { starsPlaced: 0, wrongStars: 0, undos: 0, starReveals: 0, crossOuts: 0 };
 
 export function withStarPlaced(stats: PlayStats, correct: boolean): PlayStats {
   return {
@@ -26,11 +31,21 @@ export function withUndo(stats: PlayStats): PlayStats {
   return { ...stats, undos: stats.undos + 1 };
 }
 
+export function withItemUsed(stats: PlayStats, item: Item): PlayStats {
+  return item === 'starReveal' ? { ...stats, starReveals: stats.starReveals + 1 } : { ...stats, crossOuts: stats.crossOuts + 1 };
+}
+
 /** Reads stats from saved JSON, tolerating missing or malformed fields (e.g. older saves). */
 export function parseStats(value: unknown): PlayStats {
   const v = (value ?? {}) as Partial<Record<keyof PlayStats, unknown>>;
   const n = (x: unknown) => (typeof x === 'number' && Number.isFinite(x) && x >= 0 ? Math.floor(x) : 0);
-  return { starsPlaced: n(v.starsPlaced), wrongStars: n(v.wrongStars), undos: n(v.undos) };
+  return {
+    starsPlaced: n(v.starsPlaced),
+    wrongStars: n(v.wrongStars),
+    undos: n(v.undos),
+    starReveals: n(v.starReveals),
+    crossOuts: n(v.crossOuts),
+  };
 }
 
 /** One completed attempt at a level. */

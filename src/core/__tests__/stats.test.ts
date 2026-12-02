@@ -1,16 +1,19 @@
-import { EMPTY_STATS, parseStats, withResult, withStarPlaced, withUndo } from '../stats';
+import { EMPTY_STATS, parseStats, withItemUsed, withResult, withStarPlaced, withUndo } from '../stats';
 
 describe('play stats', () => {
-  it('counts stars placed, wrong stars and undos', () => {
+  it('counts stars placed, wrong stars, undos and items used', () => {
     let s = withStarPlaced(EMPTY_STATS, true);
     s = withStarPlaced(s, false);
     s = withUndo(s);
-    expect(s).toEqual({ starsPlaced: 2, wrongStars: 1, undos: 1 });
+    s = withItemUsed(s, 'crossOut');
+    s = withItemUsed(s, 'crossOut');
+    s = withItemUsed(s, 'starReveal');
+    expect(s).toEqual({ starsPlaced: 2, wrongStars: 1, undos: 1, starReveals: 1, crossOuts: 2 });
   });
 
   it('reads saved stats defensively', () => {
     expect(parseStats(undefined)).toEqual(EMPTY_STATS);
-    expect(parseStats({ starsPlaced: 3, wrongStars: -1, undos: 'x' })).toEqual({ starsPlaced: 3, wrongStars: 0, undos: 0 });
+    expect(parseStats({ starsPlaced: 3, wrongStars: -1, undos: 'x' })).toEqual({ ...EMPTY_STATS, starsPlaced: 3 });
   });
 
   it('keeps the first and fastest result and counts solves', () => {

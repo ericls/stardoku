@@ -138,6 +138,8 @@ export default function StoryLevelScreen() {
         nextLabel={last ? 'Finish' : 'Next level'}
         challenge={challenge}
         scoreTotal={state.total}
+        // Replays of solved levels come with their own items; the current level uses the saved ones.
+        ownItems={!current}
         onExit={() => router.replace('/story')}
         onNext={() => (last ? router.replace('/story') : router.setParams({ level: String(level + 1) }))}
       />

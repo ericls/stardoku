@@ -114,6 +114,7 @@ export default function PracticeScreen() {
             theme={theme}
             nextLabel="New game"
             onNext={() => start(game.difficulty, game.size)}
+            ownItems
           />
         ) : (
           <View style={styles.center}>{!menuOpen && <ActivityIndicator color={theme.textMuted} />}</View>

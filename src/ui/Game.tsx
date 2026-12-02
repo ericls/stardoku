@@ -2,10 +2,13 @@ import { useMemo, useState } from 'react';
 import { LayoutChangeEvent, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Mark, SolvedPuzzle } from '@/core/board';
+import { Item, ITEMS, itemsLeftInGame } from '@/core/items';
 import { GameStorage, SavedGame } from '@/services/storage';
 import { Board } from './Board';
 import { Button } from './Button';
 import { Celebration } from './Celebration';
+import { ItemButton } from './ItemButton';
+import { useItems } from './items';
 import { StarFlight } from './StarFlight';
 import { StarTray } from './StarTray';
 import { useReduceMotion } from './useReduceMotion';
@@ -32,16 +35,43 @@ interface GameProps {
   onExit?(): void;
   /** Story mode: the player's total score, shown above the board. */
   scoreTotal?: number;
+  /**
+   * Give this game its own items (practice, and replays of solved story levels: a fresh set each
+   * game) instead of drawing on the player's saved inventory (story's current level). Read when a
+   * round starts, so a level solved just now keeps showing the inventory it was played with.
+   */
+  ownItems?: boolean;
 }
 
 /**
  * The playing screen: timer, board, celebration and controls for one puzzle. Shared by practice
  * and story mode; the route decides which puzzle, what "next" means, and whether sparks apply.
  */
-export function Game({ puzzle, storage, saved, theme, onNext, nextLabel, challenge, onExit, scoreTotal }: GameProps) {
+export function Game({
+  puzzle,
+  storage,
+  saved,
+  theme,
+  onNext,
+  nextLabel,
+  challenge,
+  onExit,
+  scoreTotal,
+  ownItems,
+}: GameProps) {
   const insets = useSafeAreaInsets();
   const { settings, update } = useSettings();
   const game = useGame({ puzzle, storage, saved, autoX: settings.autoX, challenge });
+  const inventory = useItems();
+  // A game with its own items counts them in its play stats; otherwise the saved inventory pays.
+  const [roundOwnItems, setRoundOwnItems] = useState(!!ownItems);
+  const items = roundOwnItems ? itemsLeftInGame(game.stats) : inventory.inventory;
+  const itemsReady = roundOwnItems || inventory.loaded;
+  /** Starts a new round, which takes its item supply from the current `ownItems`. */
+  const newRound = (start: () => void) => {
+    setRoundOwnItems(!!ownItems);
+    start();
+  };
   const [area, setArea] = useState<{ width: number; height: number } | null>(null);
   const [confirmRestart, setConfirmRestart] = useState(false);
 
@@ -61,6 +91,11 @@ export function Game({ puzzle, storage, saved, theme, onNext, nextLabel, challen
   const reduceMotion = useReduceMotion();
   // On a win the stars fly off the board (unless motion is reduced).
   const flying = solved && reduceMotion === false;
+  // The item is spent only if the board had something to reveal.
+  const applyItem = (item: Item) => {
+    if (items[item] > 0 && game.reveal(item) && !roundOwnItems) inventory.spend(item);
+  };
+
   const flight = useMemo(() => {
     if (!flying || !layout) return null;
     const stars: { x: number; y: number }[] = [];
@@ -82,26 +117,38 @@ export function Game({ puzzle, storage, saved, theme, onNext, nextLabel, challen
         <Text style={[styles.timer, { color: theme.textMuted }]} accessibilityLabel={`Time ${formatTime(game.elapsedMs)}`}>
           {formatTime(solved && game.result ? game.result.timeMs : game.elapsedMs)}
         </Text>
-        <Pressable
-          accessibilityRole="switch"
-          accessibilityState={{ checked: settings.autoX }}
-          accessibilityLabel="Auto-X"
-          accessibilityHint="Automatically crosses out cells a new star rules out"
-          onPress={() => update({ autoX: !settings.autoX })}
-          hitSlop={8}
-          style={({ pressed }) => [
-            styles.chip,
-            {
-              borderColor: settings.autoX ? theme.accent : theme.border,
-              backgroundColor: settings.autoX ? theme.accent : 'transparent',
-              opacity: pressed ? 0.7 : 1,
-            },
-          ]}
-        >
-          <Text style={[styles.chipText, { color: settings.autoX ? theme.accentText : theme.textMuted }]}>
-            Auto-X {settings.autoX ? 'on' : 'off'}
-          </Text>
-        </Pressable>
+        <View style={styles.tools}>
+          {ITEMS.map((item) => (
+            <ItemButton
+              key={item}
+              item={item}
+              count={items[item]}
+              disabled={over || !itemsReady || items[item] <= 0 || !game.canReveal(item)}
+              onPress={() => applyItem(item)}
+              theme={theme}
+            />
+          ))}
+          <Pressable
+            accessibilityRole="switch"
+            accessibilityState={{ checked: settings.autoX }}
+            accessibilityLabel="Auto-X"
+            accessibilityHint="Automatically crosses out cells a new star rules out"
+            onPress={() => update({ autoX: !settings.autoX })}
+            hitSlop={8}
+            style={({ pressed }) => [
+              styles.chip,
+              {
+                borderColor: settings.autoX ? theme.accent : theme.border,
+                backgroundColor: settings.autoX ? theme.accent : 'transparent',
+                opacity: pressed ? 0.7 : 1,
+              },
+            ]}
+          >
+            <Text style={[styles.chipText, { color: settings.autoX ? theme.accentText : theme.textMuted }]}>
+              Auto-X {settings.autoX ? 'on' : 'off'}
+            </Text>
+          </Pressable>
+        </View>
       </View>
 
       <View style={styles.boardArea} onLayout={onLayout}>
@@ -146,6 +193,7 @@ export function Game({ puzzle, storage, saved, theme, onNext, nextLabel, challen
                 gap={settings.cellGap}
                 disabled={over}
                 flash={game.flash}
+                revealed={game.revealed}
                 hideStars={flying}
                 reduceMotion={reduceMotion}
                 {...game.handlers}
@@ -160,13 +208,13 @@ export function Game({ puzzle, storage, saved, theme, onNext, nextLabel, challen
             bestMs={game.result.bestMs}
             newBest={game.result.newBest}
             theme={theme}
-            onReplay={game.replay}
+            onReplay={() => newRound(game.replay)}
             onNext={onNext}
             nextLabel={nextLabel}
             bonus={game.result.bonus}
           />
         )}
-        {game.lost && <OutOfSparks theme={theme} onRetry={game.replay} onExit={onExit} />}
+        {game.lost && <OutOfSparks theme={theme} onRetry={() => newRound(game.replay)} onExit={onExit} />}
         {confirmRestart && !over && (
           <ConfirmRestart
             theme={theme}
@@ -174,7 +222,7 @@ export function Game({ puzzle, storage, saved, theme, onNext, nextLabel, challen
             onCancel={() => setConfirmRestart(false)}
             onConfirm={() => {
               setConfirmRestart(false);
-              game.restart();
+              newRound(game.restart);
             }}
           />
         )}
@@ -248,6 +296,7 @@ const styles = StyleSheet.create({
   scoreUnit: { fontSize: 13, fontWeight: '600' },
   scoreExtra: { fontSize: 14, fontWeight: '700', fontVariant: ['tabular-nums'], marginLeft: 2 },
   timer: { fontSize: 16, fontWeight: '600', fontVariant: ['tabular-nums'] },
+  tools: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   chip: {
     minHeight: 36,
     paddingHorizontal: 12,

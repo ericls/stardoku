@@ -26,6 +26,8 @@ export const Mark = {
    * challenge (story mode's current level). Behaves like X otherwise.
    */
   LockedX: 4,
+  /** An X revealed by the cross-out item: also locked for the rest of the round, but drawn as a given. */
+  RevealedX: 5,
 } as const;
 // eslint-disable-next-line @typescript-eslint/no-redeclare -- value + type pair, used like an enum
 export type Mark = (typeof Mark)[keyof typeof Mark];
@@ -41,7 +43,7 @@ export function colOf(size: number, i: number): number {
 }
 
 export function isX(m: Mark): boolean {
-  return m === Mark.X || m === Mark.AutoX || m === Mark.LockedX;
+  return m === Mark.X || m === Mark.AutoX || m === Mark.LockedX || m === Mark.RevealedX;
 }
 
 export function emptyMarks(size: number): Mark[] {

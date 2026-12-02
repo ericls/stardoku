@@ -19,9 +19,10 @@ import {
   tapCell,
   undo,
 } from '@/core/game';
+import { Item, pickReveal } from '@/core/items';
 import { analyze, Analysis } from '@/core/rules';
 import { SolveBonus, sparksLeft } from '@/core/scoring';
-import { EMPTY_STATS, LevelResult, PlayStats, withStarPlaced, withUndo } from '@/core/stats';
+import { EMPTY_STATS, LevelResult, PlayStats, withItemUsed, withStarPlaced, withUndo } from '@/core/stats';
 import { haptics } from '@/services/haptics';
 import { GameStorage, SavedGame } from '@/services/storage';
 import { BoardHandlers } from './gesture';
@@ -230,6 +231,33 @@ export function useGame({ puzzle, storage, saved, autoX, challenge }: GameOption
     [puzzle, persist, stopTimer, storage, commitSnapshot],
   );
 
+  /** A cell just revealed by the cross-out item, for the board to highlight; `key` as for `flash`. */
+  const [revealed, setRevealed] = useState<{ cell: number; key: number } | null>(null);
+
+  /**
+   * Uses an item on this board: reveals a star (placed and locked, auto-Xs included) or a cell to
+   * cross out (locked X). Saved at once, like the item it costs. Returns false if there was
+   * nothing to reveal or the game is over, so the caller only spends the item on success.
+   */
+  const reveal = useCallback(
+    (item: Item): boolean => {
+      const prev = snapRef.current;
+      if (prev.analysis.solved || lostRef.current) return false;
+      const cell = pickReveal(item, puzzle, prev.game.marks, prev.game.locked);
+      if (cell === null) return false;
+      const count = (stats: PlayStats) => withItemUsed(stats, item);
+      if (item === 'starReveal') {
+        apply((g) => placeLockedStar(g, cell, opts), count);
+      } else {
+        apply((g) => lockX(g, cell, Mark.RevealedX), count);
+        setRevealed({ cell, key: Date.now() });
+      }
+      persist();
+      return true;
+    },
+    [puzzle, apply, opts, persist],
+  );
+
   // Flush a pending save when leaving the screen.
   useEffect(() => () => persist(), [persist]);
 
@@ -285,6 +313,7 @@ export function useGame({ puzzle, storage, saved, autoX, challenge }: GameOption
     lostRef.current = false;
     setLost(false);
     setFlash(null);
+    setRevealed(null);
     timer.current = { accumulated: 0, since: Date.now() };
     setElapsedMs(0);
   }, [puzzle, commitSnapshot]);
@@ -308,6 +337,12 @@ export function useGame({ puzzle, storage, saved, autoX, challenge }: GameOption
     result,
     lost,
     flash,
+    revealed,
+    /** Play stats so far, including the items this game has used. */
+    stats: snap.stats,
+    /** Whether `item` has anything left to reveal on this board. */
+    canReveal: (item: Item) => pickReveal(item, puzzle, snap.game.marks, snap.game.locked, () => 0) !== null,
+    reveal,
     /** Sparks left, when playing a challenge. */
     sparks: challenge ? sparksLeft(snap.stats.wrongStars, challenge.sparks) : undefined,
     handlers,

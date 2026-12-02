@@ -1,6 +1,7 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Difficulty, isDifficulty } from '@/core/difficulty';
 import { MAX_SIZE, MIN_SIZE } from '@/core/generator';
+import { Inventory, parseInventory } from '@/core/items';
 import { parseStoryScore, scoreLoss, scoreSolve, SolveBonus, StoryScore } from '@/core/scoring';
 import { LevelRecord, LevelResult, parseStats, PlayStats, withResult } from '@/core/stats';
 
@@ -16,6 +17,7 @@ const KEY_PROGRESS = 'stardoku:v2:progress';
 const KEY_STORY_SCORE = 'stardoku:v2:story-score';
 const KEY_PRACTICE_GAME = 'stardoku:v2:practice-game';
 const KEY_PRACTICE_STATS = 'stardoku:v2:practice-stats';
+const KEY_ITEMS = 'stardoku:v1:items';
 const gameKey = (track: string, level: number) => `stardoku:v1:game:${track}:${level}`;
 const KEY_PREFIX = 'stardoku:';
 
@@ -170,6 +172,15 @@ export async function applyStoryLoss(): Promise<StoryScore> {
   return score;
 }
 
+/** The player's story-mode items (practice games don't use them). Never saved yet: a fresh start. */
+export async function loadInventory(): Promise<Inventory> {
+  return parseInventory(await readJson<unknown>(KEY_ITEMS));
+}
+
+export function saveInventory(inventory: Inventory): Promise<void> {
+  return writeJson(KEY_ITEMS, inventory);
+}
+
 /**
  * Bumped by eraseProgress. A GameStorage remembers the generation it was made in and stops writing
  * once it's stale, so a game that was open during the erase can't save itself back (games save
@@ -178,8 +189,8 @@ export async function applyStoryLoss(): Promise<StoryScore> {
 let generation = 0;
 
 /**
- * Erases all progress: solved levels and their times, the story score and streak, saved games and
- * practice stats. Settings are kept. Removes every key of ours, including older versions' keys.
+ * Erases all progress: solved levels and their times, the story score and streak, saved games,
+ * practice stats and items (back to the starting set). Settings are kept. Removes every key of ours, including older versions' keys.
  */
 export async function eraseProgress(): Promise<void> {
   generation++;

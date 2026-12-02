@@ -1,3 +1,4 @@
+import { INITIAL_INVENTORY } from '@/core/items';
 import { EMPTY_STATS, withResult } from '@/core/stats';
 import {
   applyStoryLoss,
@@ -5,6 +6,7 @@ import {
   clearPracticeGame,
   eraseProgress,
   loadGame,
+  loadInventory,
   loadPracticeGame,
   loadPracticeStats,
   loadProgress,
@@ -16,6 +18,7 @@ import {
   recordPracticeWin,
   recordSolve,
   saveGame,
+  saveInventory,
   savePracticeGame,
   saveSettings,
   STORY_TRACK,
@@ -161,7 +164,9 @@ describe('eraseProgress', () => {
     await applyStorySolve(3);
     await saveGame(STORY_TRACK, 2, { regions: [0], marks: [0], elapsedMs: 0, stats: EMPTY_STATS });
     await recordPracticeWin('easy', 5, 1000);
+    await saveInventory({ starReveal: 0, crossOut: 1 });
     await eraseProgress();
+    expect(await loadInventory()).toEqual(INITIAL_INVENTORY);
     expect(await loadProgress()).toEqual({});
     expect((await loadStoryScore()).total).toBe(0);
     expect(await loadGame(STORY_TRACK, 2)).toBeNull();
@@ -187,5 +192,14 @@ describe('eraseProgress', () => {
     storyStorage(4).save(saved);
     await tick();
     expect(await loadGame(STORY_TRACK, 4)).not.toBeNull();
+  });
+});
+
+describe('inventory', () => {
+  it('starts with the starting set and keeps what was saved', async () => {
+    await eraseProgress();
+    expect(await loadInventory()).toEqual(INITIAL_INVENTORY);
+    await saveInventory({ starReveal: 2, crossOut: 0 });
+    expect(await loadInventory()).toEqual({ starReveal: 2, crossOut: 0 });
   });
 });

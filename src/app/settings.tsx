@@ -14,6 +14,7 @@ import {
   Settings,
 } from '@/services/storage';
 import { Button } from '@/ui/Button';
+import { useItems } from '@/ui/items';
 import { useSettings } from '@/ui/settings';
 import { Theme, useTheme } from '@/ui/theme';
 
@@ -177,9 +178,11 @@ function ChoiceRow<T extends string>(props: {
 /** Erases all progress (settings stay), after asking right in the row, then starts over at home. */
 function EraseProgress({ theme }: { theme: Theme }) {
   const router = useRouter();
+  const items = useItems();
   const [confirming, setConfirming] = useState(false);
   const erase = async () => {
     await eraseProgress();
+    await items.reload();
     // Unmount every open screen (a game underneath this modal holds the old progress) and go home.
     if (router.canDismiss()) router.dismissAll();
     router.replace('/');
@@ -189,7 +192,7 @@ function EraseProgress({ theme }: { theme: Theme }) {
       <Text style={[styles.title, { color: theme.text }]}>Erase progress</Text>
       <Text style={[styles.detail, { color: theme.textMuted }]}>
         {confirming
-          ? 'All your solved levels, times, scores, saved games and practice records will be gone for good. You can’t undo this.'
+          ? 'All your solved levels, times, scores, saved games and practice records will be gone for good, and your story items go back to the starting set. You can’t undo this.'
           : 'Start over from level 1. Your settings are kept.'}
       </Text>
       <View style={styles.buttons}>
@@ -214,6 +217,7 @@ function HowToPlay({ theme }: { theme: Theme }) {
     'Hold a cell to place a star: watch it grow under your finger, and lift early to back out.',
     'Drag across cells to mark ✕s. Start the drag on a ✕ to erase instead.',
     'Rule breaks turn red right away; nothing is ever blocked. Undo is always one tap away.',
+    'Stuck? Use an item: ★ reveals a star, ✕ reveals a cell to cross out. Revealed cells stay put. On your newest story level you draw on your own stock: 3 of each to start, carried over between levels. Replays and practice games come with 3 of each every game.',
     'Story mode: your newest level gives you 3 sparks ✦. Stars you place there are final. A wrong star is refused, costs a spark and leaves a red ✕; lose all three sparks and you retry the level. Solving scores sparks left × your streak bonus, which grows by one each solve (up to ×5). Running out or restarting resets it to ×1. Replaying solved levels is just for fun.',
   ];
   return (
