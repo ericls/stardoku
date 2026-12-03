@@ -1,6 +1,7 @@
 // `@expo/metro-runtime` must be the first import so Fast Refresh works on web.
 import '@expo/metro-runtime';
 import { LoadSkiaWeb } from '@shopify/react-native-skia/lib/module/web';
+import { guardTouchClicks } from './src/ui/touchClicks';
 
 // Make the page behave like a game rather than a document on touch screens:
 // - no text selection, and no iOS callout (copy / look up) when a finger is held down, which
@@ -25,6 +26,8 @@ document.head.appendChild(css);
 document.addEventListener('contextmenu', (e) => {
   if (e.target instanceof Element && e.target.closest('#stardoku-board')) e.preventDefault();
 });
+// A touch can't click what appeared under the finger while it was down (e.g. a win card).
+guardTouchClicks(document);
 
 // Offline play: the service worker (dist/sw.js, written by `pnpm build:web`) downloads the whole
 // game. Release builds only: the dev server has no sw.js, and caching would hide reloads.
