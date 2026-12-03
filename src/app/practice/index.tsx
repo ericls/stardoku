@@ -1,6 +1,6 @@
 import { Stack } from 'expo-router';
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, StyleSheet, View } from 'react-native';
 import { Difficulty } from '@/core/difficulty';
 import { generatePuzzle } from '@/core/generator';
 import { EMPTY_STATS } from '@/core/stats';
@@ -14,10 +14,10 @@ import {
 } from '@/services/storage';
 import { DIFFICULTY_LABELS } from '@/ui/DifficultyPicker';
 import { Game } from '@/ui/Game';
+import { HeaderAction, HeaderActions, useNavActions } from '@/ui/HeaderActions';
 import { NewGameMenu } from '@/ui/NewGameMenu';
 import { useSettings } from '@/ui/settings';
-import { SettingsButton } from '@/ui/SettingsButton';
-import { Theme, useTheme } from '@/ui/theme';
+import { useTheme } from '@/ui/theme';
 
 type Screen =
   | { kind: 'loading' }
@@ -34,6 +34,7 @@ type Screen =
  */
 export default function PracticeScreen() {
   const theme = useTheme();
+  const nav = useNavActions();
   const { settings, update } = useSettings();
   const [screen, setScreen] = useState<Screen>({ kind: 'loading' });
   const [menuOpen, setMenuOpen] = useState(false);
@@ -93,16 +94,15 @@ export default function PracticeScreen() {
 
   return (
     <>
-      <Stack.Screen
-        options={{
-          title,
-          headerRight: () => (
-            <View style={styles.headerButtons}>
-              {game && !menuOpen && <HeaderLink label="New" theme={theme} onPress={openMenu} />}
-              <SettingsButton theme={theme} />
-            </View>
-          ),
-        }}
+      <Stack.Screen options={{ title }} />
+      <HeaderActions
+        actions={[
+          ...(game && !menuOpen
+            ? [{ label: 'New', accessibilityLabel: 'New game', icon: 'plus', onPress: openMenu } satisfies HeaderAction]
+            : []),
+          nav.settings,
+        ]}
+        theme={theme}
       />
       <View style={[styles.screen, { backgroundColor: theme.background }]}>
         {game && storage ? (
@@ -134,18 +134,7 @@ export default function PracticeScreen() {
   );
 }
 
-function HeaderLink({ label, theme, onPress }: { label: string; theme: Theme; onPress(): void }) {
-  return (
-    <Pressable accessibilityRole="button" accessibilityLabel={`${label} game`} hitSlop={12} onPress={onPress} style={styles.headerLink}>
-      <Text style={[styles.headerLinkText, { color: theme.accent }]}>{label}</Text>
-    </Pressable>
-  );
-}
-
 const styles = StyleSheet.create({
   screen: { flex: 1 },
   center: { flex: 1, alignItems: 'center', justifyContent: 'center' },
-  headerButtons: { flexDirection: 'row', alignItems: 'center', gap: 16 },
-  headerLink: { minHeight: 44, justifyContent: 'center', paddingHorizontal: 4 },
-  headerLinkText: { fontSize: 17, fontWeight: '600' },
 });

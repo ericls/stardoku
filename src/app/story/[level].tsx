@@ -16,9 +16,8 @@ import {
 } from '@/services/storage';
 import { Button } from '@/ui/Button';
 import { Game } from '@/ui/Game';
-import { HomeButton } from '@/ui/HomeButton';
+import { HeaderActions, useNavActions } from '@/ui/HeaderActions';
 import { Challenge } from '@/ui/useGame';
-import { SettingsButton } from '@/ui/SettingsButton';
 import { Theme, useTheme } from '@/ui/theme';
 import { STORY_LEVEL_COUNT, storyLevel } from '@/story/levels';
 
@@ -30,6 +29,7 @@ export default function StoryLevelScreen() {
   const params = useLocalSearchParams<{ level: string }>();
   const router = useRouter();
   const theme = useTheme();
+  const nav = useNavActions();
   const level = Number.parseInt(Array.isArray(params.level) ? params.level[0] : (params.level ?? ''), 10);
   const puzzle = storyLevel(level);
   const [state, setState] = useState<
@@ -100,17 +100,10 @@ export default function StoryLevelScreen() {
 
   const title = puzzle ? `Level ${level}` : 'Story';
   const header = (
-    <Stack.Screen
-      options={{
-        title,
-        headerRight: () => (
-          <View style={styles.headerButtons}>
-            <HomeButton theme={theme} />
-            <SettingsButton theme={theme} />
-          </View>
-        ),
-      }}
-    />
+    <>
+      <Stack.Screen options={{ title }} />
+      <HeaderActions actions={[nav.home, nav.settings]} theme={theme} />
+    </>
   );
 
   if (!puzzle) {
@@ -174,7 +167,6 @@ function Message({ theme, text, onBack }: { theme: Theme; text: string; onBack()
 }
 
 const styles = StyleSheet.create({
-  headerButtons: { flexDirection: 'row', alignItems: 'center', gap: 16 },
   center: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 32, gap: 20 },
   message: { fontSize: 17, textAlign: 'center' },
   button: { flexDirection: 'row', minWidth: 200 },

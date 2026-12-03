@@ -1,16 +1,17 @@
-import { Stack, useFocusEffect, useRouter } from 'expo-router';
+import { useFocusEffect, useRouter } from 'expo-router';
 import { useCallback, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { loadNovaStatus, loadPracticeGame, loadProgress, nextLevel, PracticeGame, STORY_TRACK } from '@/services/storage';
 import { DIFFICULTY_LABELS } from '@/ui/DifficultyPicker';
 import { STORY_LEVEL_COUNT } from '@/story/levels';
-import { SettingsButton } from '@/ui/SettingsButton';
+import { HeaderActions, useNavActions } from '@/ui/HeaderActions';
 import { Theme, useTheme } from '@/ui/theme';
 
 /** Home: pick a mode. */
 export default function Home() {
   const theme = useTheme();
+  const nav = useNavActions();
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const [storyNext, setStoryNext] = useState<number | null>(null);
@@ -31,7 +32,7 @@ export default function Home() {
         : `Level ${storyNext} of ${STORY_LEVEL_COUNT}`;
   return (
     <>
-      <Stack.Screen options={{ headerRight: () => <SettingsButton theme={theme} /> }} />
+      <HeaderActions actions={[nav.settings]} theme={theme} />
       <ScrollView
         style={{ backgroundColor: theme.background }}
         contentContainerStyle={[styles.content, { paddingBottom: insets.bottom + 24 }]}

@@ -18,9 +18,8 @@ import { Button } from '@/ui/Button';
 import { SPARK } from '@/ui/Challenge';
 import { DIFFICULTY_LABELS } from '@/ui/DifficultyPicker';
 import { Game } from '@/ui/Game';
-import { HomeButton } from '@/ui/HomeButton';
+import { HeaderActions, useNavActions } from '@/ui/HeaderActions';
 import { Nova, NovaButton } from '@/ui/Nova';
-import { SettingsButton } from '@/ui/SettingsButton';
 import { Challenge } from '@/ui/useGame';
 import { useTheme } from '@/ui/theme';
 
@@ -42,6 +41,7 @@ type Screen =
  */
 export default function NovaScreen() {
   const theme = useTheme();
+  const nav = useNavActions();
   const router = useRouter();
   const [screen, setScreen] = useState<Screen>({ kind: 'loading' });
   const [score, setScore] = useState({ multiplier: 1, total: 0 });
@@ -112,17 +112,10 @@ export default function NovaScreen() {
 
   const back = () => router.replace('/story');
   const header = (
-    <Stack.Screen
-      options={{
-        title: 'Nova challenge',
-        headerRight: () => (
-          <View style={styles.headerButtons}>
-            <HomeButton theme={theme} />
-            <SettingsButton theme={theme} />
-          </View>
-        ),
-      }}
-    />
+    <>
+      <Stack.Screen options={{ title: 'Nova challenge' }} />
+      <HeaderActions actions={[nav.home, nav.settings]} theme={theme} />
+    </>
   );
 
   if (game && storage) {
@@ -205,7 +198,6 @@ export default function NovaScreen() {
 }
 
 const styles = StyleSheet.create({
-  headerButtons: { flexDirection: 'row', alignItems: 'center', gap: 16 },
   center: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 24, gap: 20 },
   card: {
     maxWidth: 400,

@@ -1,4 +1,4 @@
-import { Stack, useRouter } from 'expo-router';
+import { useRouter } from 'expo-router';
 import { useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Switch, Text, View } from 'react-native';
 import {
@@ -14,6 +14,7 @@ import {
   Settings,
 } from '@/services/storage';
 import { Button } from '@/ui/Button';
+import { HeaderActions } from '@/ui/HeaderActions';
 import { useItems } from '@/ui/items';
 import { useSettings } from '@/ui/settings';
 import { Theme, useTheme } from '@/ui/theme';
@@ -47,15 +48,7 @@ export default function SettingsScreen() {
   const close = () => (router.canGoBack() ? router.back() : router.replace('/'));
   return (
     <ScrollView style={{ backgroundColor: theme.background }} contentContainerStyle={styles.content}>
-      <Stack.Screen
-        options={{
-          headerRight: () => (
-            <Pressable accessibilityRole="button" onPress={close} hitSlop={12} style={styles.done}>
-              <Text style={[styles.doneText, { color: theme.accent }]}>Done</Text>
-            </Pressable>
-          ),
-        }}
-      />
+      <HeaderActions actions={[{ label: 'Done', icon: 'checkmark', onPress: close }]} theme={theme} />
       <View style={[styles.group, { backgroundColor: theme.surface, borderColor: theme.border }]}>
         {ROWS.map((row, i) => (
           <View
@@ -233,8 +226,6 @@ function HowToPlay({ theme }: { theme: Theme }) {
 }
 
 const styles = StyleSheet.create({
-  done: { minHeight: 44, justifyContent: 'center', paddingHorizontal: 4 },
-  doneText: { fontSize: 17, fontWeight: '700' },
   content: { padding: 16, gap: 24 },
   group: { borderRadius: 16, borderWidth: StyleSheet.hairlineWidth, overflow: 'hidden' },
   row: { flexDirection: 'row', alignItems: 'center', padding: 16, gap: 12, minHeight: 64 },
